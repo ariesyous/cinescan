@@ -19,6 +19,7 @@
 // - A crawlable directory of every theatre in each page's footer, since the
 //   region picker is built from buttons rather than links.
 // - sitemap.xml listing every page and a root robots.txt advertising it.
+// - The IndexNow key file, if the repo root has one (see KEY_FILE below).
 //
 // Every generated page carries <meta name="cinescan-routing" content="path">,
 // which tells app.js to use theatres/<slug>/ URLs instead of ?theatre=<slug>
@@ -29,11 +30,17 @@
 //
 //   node scripts/build-site.mjs [out-dir]
 
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const SITE_URL = "https://cinescan.app/";
 const COPY = ["app.js", "movie.js", "seatmap.js", "style.css", "assets", "data"];
+
+// The IndexNow key file: <key>.txt holding just the key, which IndexNow
+// engines fetch from the site root to check that we own the site. The key is
+// public by design, so it's checked in at the repo root. Same pattern as
+// KEY_FILE in indexnow.mjs, which sends the notifications; keep them identical.
+const KEY_FILE = /^([0-9a-f]{32})\.txt$/;
 
 const PROVINCE_NAMES = {
   AB: "Alberta",
@@ -780,18 +787,45 @@ function homePage(template) {
   });
 }
 
-function sitemap(entries) {
-  const urls = entries.map(({ url, lastmod }) => {
-    const mod = lastmod ? `<lastmod>${escapeHtml(lastmod)}</lastmod>` : "";
-    return `  <url><loc>${escapeHtml(url)}</loc>${mod}</url>`;
-  });
+// The URLs only, with no <lastmod>. Search engines use that field only when it
+// reliably matches when a page's content changed, and nothing here records
+// that. The scrape time it used to carry (a scrape runs about twelve times a
+// day) says that data was fetched, not that a page differs, so every page
+// claimed to change constantly and the field taught crawlers to ignore it.
+// Google's advice is to leave it out rather than send an inaccurate one.
+// Bringing it back means keeping each page's last change somewhere between
+// deploys.
+function sitemap(urls) {
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
-    ...urls,
+    ...urls.map((url) => `  <url><loc>${escapeHtml(url)}</loc></url>`),
     `</urlset>`,
     ``,
   ].join("\n");
+}
+
+function warn(message) {
+  console.log(process.env.GITHUB_ACTIONS ? `::warning::${message}` : `Warning: ${message}`);
+}
+
+// Copies the IndexNow key file from the repo root into the site. A problem
+// with it costs the IndexNow notifications, never the build: the site still
+// deploys, and indexnow.mjs finds no key to send with.
+async function copyKeyFile(outDir) {
+  const names = (await readdir(".")).filter((name) => KEY_FILE.test(name));
+  if (names.length === 0) return;
+  if (names.length > 1) {
+    warn(`Not publishing an IndexNow key: there is more than one key file (${names.join(", ")}).`);
+    return;
+  }
+  const [name] = names;
+  const key = name.match(KEY_FILE)[1];
+  if ((await readFile(name, "utf8")).trim() !== key) {
+    warn(`Not publishing ${name}: an IndexNow key file must contain its own name, ${key}, and nothing else.`);
+    return;
+  }
+  await cp(name, path.join(outDir, name));
 }
 
 async function readJson(file) {
@@ -850,38 +884,29 @@ async function main() {
     "<!--SITE_NAV--> placeholder"
   );
 
-  const theatreEntries = [];
+  const theatreUrls = [];
   for (const theatre of theatres) {
-    const data = dataBySlug.get(theatre.slug);
-    await writePage(outDir, theatrePath(theatre), theatrePage(shared, theatre, data, today));
-    theatreEntries.push({ url: SITE_URL + theatrePath(theatre), lastmod: data?.updatedAt });
+    await writePage(outDir, theatrePath(theatre), theatrePage(shared, theatre, dataBySlug.get(theatre.slug), today));
+    theatreUrls.push(SITE_URL + theatrePath(theatre));
   }
 
-  const movieEntries = [];
+  const movieUrls = [];
   for (const movie of movies.values()) {
     await writePage(outDir, moviePath(movie.slug), moviePage(shared, movie));
     await writeFile(path.join(outDir, showtimesPath(movie.slug)), JSON.stringify(movieShowtimes(movie)));
-    movieEntries.push({ url: SITE_URL + moviePath(movie.slug), lastmod: movie.updatedAt });
+    movieUrls.push(SITE_URL + moviePath(movie.slug));
   }
   await writePage(outDir, "movies/", moviesIndexPage(shared, movies, today));
 
-  const latest = theatreEntries.map((e) => e.lastmod).filter(Boolean).sort().at(-1);
   await writeFile(path.join(outDir, "index.html"), homePage(shared));
   await writeFile(path.join(outDir, "404.html"), notFoundPage(shared));
-  await writeFile(
-    path.join(outDir, "sitemap.xml"),
-    sitemap([
-      { url: SITE_URL, lastmod: latest },
-      { url: SITE_URL + "movies/", lastmod: latest },
-      ...movieEntries,
-      ...theatreEntries,
-    ])
-  );
+  await writeFile(path.join(outDir, "sitemap.xml"), sitemap([SITE_URL, SITE_URL + "movies/", ...movieUrls, ...theatreUrls]));
 
   await writeFile(
     path.join(outDir, "robots.txt"),
     `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}sitemap.xml\n`
   );
+  await copyKeyFile(outDir).catch((err) => warn(`Not publishing an IndexNow key: ${err.message}`));
 
   const missing = theatres.length - dataBySlug.size;
   console.log(

@@ -10,7 +10,10 @@ on:
       - 'style.css'
       - 'assets/**'
       - 'scripts/build-site.mjs'
+      - 'scripts/indexnow.mjs'
       - 'tests/build-site.test.mjs'
+      - 'tests/indexnow.test.mjs'
+      - '*.txt'
       - '.github/workflows/site-checks.yml'
   push:
     branches: [master]
@@ -22,7 +25,10 @@ on:
       - 'style.css'
       - 'assets/**'
       - 'scripts/build-site.mjs'
+      - 'scripts/indexnow.mjs'
       - 'tests/build-site.test.mjs'
+      - 'tests/indexnow.test.mjs'
+      - '*.txt'
       - '.github/workflows/site-checks.yml'
 
 permissions:
@@ -36,4 +42,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: node --test tests/build-site.test.mjs
+      - run: node --test tests/build-site.test.mjs tests/indexnow.test.mjs

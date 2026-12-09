@@ -8,6 +8,11 @@ on:
     branches: [master]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      indexnow_all:
+        description: "Tell IndexNow search engines about every page, not only new and removed ones (for after a redesign)"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -64,7 +69,8 @@ jobs:
           path.write_text(path.read_text().replace("<!--CLARITY_SNIPPET-->", snippet))
           PY
 
-      # Per-theatre pages, footer directory and sitemap.xml for search engines.
+      # Per-theatre pages, footer directory, sitemap.xml and the IndexNow key
+      # file for search engines.
       - name: Build site
         run: node scripts/build-site.mjs _site
 
@@ -98,8 +104,26 @@ jobs:
           echo "::error::Pages artifact $ARTIFACT_ID did not appear in the artifact list."
           exit 1
 
+      # The sitemap the live site has now, which the deploy below replaces, so
+      # IndexNow can be told which pages are new or gone. Best effort: without
+      # it nothing is sent.
+      - name: Save the live sitemap
+        continue-on-error: true
+        timeout-minutes: 2
+        run: curl --fail --silent --show-error --location --max-time 30 --output previous-sitemap.xml https://cinescan.app/sitemap.xml
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
         with:
           artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      # Tells Bing and the other IndexNow search engines which pages are new or
+      # gone (every page, on a manual run that asks for that). Best effort: the
+      # script reports problems as warnings and exits 0, and a failure of this
+      # step still can't fail the deploy. The timeout keeps a hung request from
+      # holding up the next deploy.
+      - name: Notify IndexNow
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node scripts/indexnow.mjs ${{ inputs.indexnow_all && '--all' || '' }} --previous previous-sitemap.xml _site

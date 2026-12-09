@@ -71,9 +71,13 @@ Live at: https://cinescan.app/
   `/movies/`, which can be filtered by format, with a long filter
   collapsed behind a toggle on phones), a footer
   directory of all theatres, and
-  `sitemap.xml`, advertised by `robots.txt`. Both workflows restore the
-  previous snapshot with `scripts/data-snapshot.mjs`; a restore failure
-  stops the run rather than publishing incomplete data.
+  `sitemap.xml` (just the URLs: nothing records when a page's content last
+  changed, so it has no `lastmod`), advertised by `robots.txt`. Both
+  workflows restore the previous snapshot with `scripts/data-snapshot.mjs`;
+  a restore failure stops the run rather than publishing incomplete data.
+  After each deploy, `scripts/indexnow.mjs` tells Bing and the other
+  IndexNow search engines which pages are new or gone; if that fails, the
+  deploy doesn't.
 
 Since the Cineplex API is unofficial and reverse-engineered, it may change
 or break without notice — the scraper is written to skip bad/missing days
@@ -102,7 +106,10 @@ file is ignored; the Pages custom-domain setting controls the domain.
 canonical URLs, social previews, structured data and the sitemap. Preview
 the deployable site with `node scripts/build-site.mjs _site` and serve
 `_site/` at the server root. The sitemap is at
-https://cinescan.app/sitemap.xml.
+https://cinescan.app/sitemap.xml, and the IndexNow key file that lets those
+search engines check the site is ours is served at the root too, as
+`https://cinescan.app/<key>.txt` (the key is public by design; it's the
+`.txt` file with a random name at the top of the repo).
 
 ## Snapshot storage
 
