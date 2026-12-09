@@ -465,6 +465,14 @@ function syncFiltersToUrl() {
   history.replaceState(history.state, "", url);
 }
 
+// The filters a pick in the theatre list or search box carries to the next
+// theatre, so a visitor comparing theatres for one movie or format doesn't
+// start over at each. That theatre keeps whichever of them it has
+// (renderMovieSelect, renderFormatFilter).
+function currentFilters() {
+  return { formats: selectedTags.size ? [...selectedTags] : null, movie: selectedMovie };
+}
+
 // Every movie on show at the theatre, as [slug, title] in title order. Titles
 // that slug the same are one movie (and share a movie page).
 function theatreMovies() {
@@ -727,7 +735,7 @@ function renderTheatreList(theatres) {
     if (theatre.id === currentTheatreId) btn.classList.add("active");
     btn.textContent = theatre.name;
     btn.addEventListener("click", () =>
-      selectTheatre(theatre, theatres, { remember: true, keepList: true })
+      selectTheatre(theatre, theatres, { remember: true, keepList: true, ...currentFilters() })
     );
     theatreListEl.appendChild(btn);
   }
@@ -746,16 +754,17 @@ function renderNav(theatres = allTheatres) {
 }
 
 // Loads a theatre's showtimes and keeps the region/breadcrumb/theatre-list
-// nav, the search box, and the URL in sync with the selection, regardless
-// of which of the two pickers (or the initial page load) triggered it.
-// `push: false` is used for loads that shouldn't add a new history entry
-// (initial load from the URL, and responding to popstate itself). `formats`
-// (an array of tag strings) seeds the format filter -- e.g. from a shared
-// link -- instead of the default "everything selected"; omitting it resets
-// the filter to everything, which is what picking a theatre normally does.
-// `movie` (a movie slug) does the same for the movie picker, which is what a
-// movie page's theatre links use. `keepList: true` (a pick from the area's own
-// theatre list) leaves that list open; otherwise it folds up (theatreListOpen).
+// nav and the URL in sync with the selection (and empties the search box),
+// regardless of which of the two pickers (or the initial page load)
+// triggered it. `push: false` is used for loads that shouldn't add a new
+// history entry (initial load from the URL, and responding to popstate
+// itself). `formats` (an array of tag strings) seeds the format filter --
+// from a shared link, or carried over from the last theatre by the pickers
+// (currentFilters) -- instead of the default "everything selected"; omitting
+// it resets the filter to everything. `movie` (a movie slug) does the same
+// for the movie picker, which is also what a movie page's theatre links use.
+// `keepList: true` (a pick from the area's own theatre list) leaves that list
+// open; otherwise it folds up (theatreListOpen).
 // `drill: false` loads the theatre's showtimes without auto-drilling the
 // nav into its region/area, leaving the top-level region buttons showing --
 // used for the no-slug landing page, which also keeps its own URL and title
@@ -772,7 +781,9 @@ function selectTheatre(
   currentRegion = drill ? regionForTheatre(theatre) : null;
   currentArea = drill ? areaForTheatre(theatre) : null;
   theatreListOpen = keepList;
-  theatreSearchEl.value = theatre.name;
+  // The heading names the theatre, so the search box stays empty and ready
+  // to type in. With the name in it, a search had to start by clearing it.
+  theatreSearchEl.value = "";
   updateSearchClearVisibility();
   renderNav(theatres);
   pendingUrlFormats = formats;
@@ -883,7 +894,11 @@ function renderTheatreDropdown(theatres, query) {
     byProvince.get(key).push(t);
   }
 
+  // The province of the theatre on show comes first, since someone switching
+  // theatres is most likely after one nearby; the rest follow by name.
+  const homeProvince = theatres.find((t) => t.id === currentTheatreId)?.province;
   const provinces = [...byProvince.keys()].sort((a, b) => {
+    if ((a === homeProvince) !== (b === homeProvince)) return a === homeProvince ? -1 : 1;
     const nameA = PROVINCE_NAMES[a] || a;
     const nameB = PROVINCE_NAMES[b] || b;
     return nameA.localeCompare(nameB);
@@ -914,7 +929,7 @@ function renderTheatreDropdown(theatres, query) {
       item.addEventListener("mouseenter", () => setActiveOption(index));
       item.addEventListener("click", () => {
         setDropdownOpen(false);
-        selectTheatre(theatre, theatres, { remember: true });
+        selectTheatre(theatre, theatres, { remember: true, ...currentFilters() });
       });
       group.appendChild(item);
     }
@@ -982,7 +997,12 @@ function setupTheatrePicker(theatres) {
   });
 }
 
+// Counts loads, so showtimes that arrive after another theatre was picked are
+// dropped instead of replacing that theatre's.
+let loadCount = 0;
+
 async function loadTheatre(theatre, theatres) {
+  const load = ++loadCount;
   theatreNameEl.textContent = `Showtimes at ${theatre.name}`;
   calendarEl.innerHTML = '<p class="loading">Loading showtimes&hellip;</p>';
   formatFilterEl.innerHTML = "";
@@ -994,6 +1014,7 @@ async function loadTheatre(theatre, theatres) {
     const res = await fetch(theatre.file, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (load !== loadCount) return;
 
     auditoriums = data.auditoriums || {};
     currentDays = data.days || [];
@@ -1015,8 +1036,11 @@ async function loadTheatre(theatre, theatres) {
 
     renderMovieSelect();
     renderFormatFilter();
+    // The URL got the filters asked for; this theatre may lack some of them.
+    syncFiltersToUrl();
     renderCalendar();
   } catch (err) {
+    if (load !== loadCount) return;
     calendarEl.innerHTML = `<p class="error">Couldn't load showtimes: ${err.message}</p>`;
   }
 }
