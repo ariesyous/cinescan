@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import vm from "node:vm";
 
@@ -21,11 +21,11 @@ const runInActions = (cwd, ...args) =>
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 const read = (root, file) => readFileSync(path.join(root, "out", file), "utf8");
 
-// Builds against the real index.html/app.js/style.css so template drift fails here first.
+// Builds against the real index.html/app.js/style.css and content/ so template drift fails here first.
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), "cinescan-site-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const entry of ["index.html", "app.js", "movie.js", "seatmap.js", "style.css", "assets"]) {
+  for (const entry of ["index.html", "app.js", "movie.js", "seatmap.js", "style.css", "assets", "content"]) {
     cpSync(path.join(repo, entry), path.join(root, entry), { recursive: true });
   }
   mkdirSync(path.join(root, "data"));
@@ -76,7 +76,7 @@ test("builds theatre pages, home page and sitemap", (t) => {
   assert.doesNotMatch(page, /Gone Already/);
   assert.match(page, /"addressRegion": "ON"/);
   assert.match(page, /<a href="theatres\/no-data\/">No Data Cinema<\/a>/);
-  assert.match(page, /<span class="brand-nav"> &middot; <a href="movies\/">Browse movies<\/a><\/span>/);
+  assert.match(page, /<span class="brand-nav"> &middot; <a href="movies\/">Browse movies<\/a> &middot; <a href="guides\/">Guides<\/a><\/span>/);
 
   const bare = read(root, "theatres/no-data/index.html");
   assert.doesNotMatch(bare, /now-playing/);
@@ -92,7 +92,7 @@ test("builds theatre pages, home page and sitemap", (t) => {
   // content changed, which nothing records; the scrape time (the two data files
   // above have different ones) only says that a scrape ran.
   const sitemap = read(root, "sitemap.xml");
-  assert.equal(sitemap.match(/<url>/g).length, 7);
+  assert.equal(sitemap.match(/<url>/g).length, 7 + 4); // + the About page, guides index and two guides
   assert.doesNotMatch(sitemap, /lastmod|2026-10-0/);
   for (const url of ["", "movies/", "movies/now-showing/", "movies/advance-sale/", "theatres/big-screen/", "theatres/no-data/", "theatres/petit-ecran/"]) {
     assert.ok(sitemap.includes(`  <url><loc>${SITE}${url}</loc></url>\n`), url);
@@ -269,7 +269,7 @@ test("collapses wide releases, biggest province first, and hides extra badges", 
 });
 
 test("fails when index.html no longer has a placeholder", (t) => {
-  for (const placeholder of ["<!--SITE_HEAD-->", "<!--SITE_NAV-->", "<!--THEATRE_DIRECTORY-->"]) {
+  for (const placeholder of ["<!--SITE_HEAD-->", "<!--SITE_NAV-->", "<!--SITE_FOOTER_NAV-->", "<!--THEATRE_DIRECTORY-->"]) {
     const root = fixture(t);
     const index = path.join(root, "index.html");
     writeFileSync(index, readFileSync(index, "utf8").replace(placeholder, ""));
@@ -573,4 +573,369 @@ test("movie pages for many theatres get a box to find one by name", (t) => {
   assert.match(many, /<input id="movie-search" class="theatre-search movie-search" type="search" [^>]*aria-label="Find a theatre or city"[^>]* hidden \/>\n    <p id="movie-count" class="updated" aria-live="polite"><\/p>/);
   assert.ok(many.indexOf('id="movie-filter"') < many.indexOf('id="movie-search"'));
   assert.doesNotMatch(withTheatres(12), /movie-search/);
+});
+
+// ---------------------------------------------------------------------------
+// The About page and the guides (scripts/build-guides.mjs, content/*.json)
+// ---------------------------------------------------------------------------
+
+const PAGES = {
+  about: "about/",
+  index: "guides/",
+  formats: "guides/imax-vs-ultraavx-vs-screenx-vs-4dx/",
+  toronto: "guides/toronto-premium-screens/",
+};
+const readJson = (file) => JSON.parse(readFileSync(path.join(repo, file), "utf8"));
+const plainText = (html) =>
+  html
+    .replace(/<sup class="cite">[\s\S]*?<\/sup>/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+const rowOf = (html, needle) => [...html.matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]).find((r) => r.includes(needle));
+const cellsOf = (row) => [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => plainText(m[1]));
+
+// Toronto's real theatres, so the guide's matrix has rows. Only three have
+// showtimes: Scotiabank (IMAX tagged with laser on one session in three),
+// Yonge-Dundas, and Varsity, whose 4DX the official badges don't list.
+function torontoFixture(t, { imax = [["IMAX", "Laser Projection"], ["IMAX"], ["IMAX", "3D"]] } = {}) {
+  const root = fixture(t);
+  cpSync(path.join(repo, "data/theatres.json"), path.join(root, "data/theatres.json"));
+  const film = (title, lists) => ({
+    title,
+    runtimeMinutes: 120,
+    sessions: lists.map((formats) => ({ time: "19:00", formats })),
+  });
+  const write = (slug, days) =>
+    writeFileSync(path.join(root, `data/${slug}.json`), JSON.stringify({ updatedAt: "2026-12-08T04:07:00.000Z", days }));
+  write("scotiabank-theatre-toronto", [
+    { date: "2000-01-01", movies: [film("Epic Film", [["IMAX", "Laser Projection"]])] }, // past: not counted
+    { date: today, movies: [film("Epic Film", [...imax, ["UltraAVX", "Dolby Atmos"], ["ScreenX"]])] },
+  ]);
+  write("cineplex-cinemas-yongedundas-and-vip", [{ date: today, movies: [film("Epic Film", [["IMAX"]])] }]);
+  write("cineplex-cinemas-varsity-and-vip", [{ date: today, movies: [film("Epic Film", [["4DX"], ["70mm"]])] }]);
+  return root;
+}
+
+// Every internal link on a generated page must reach a page that exists, and
+// a #fragment one that has that id. Pages have a <base>, so a bare #fragment
+// would go to the home page: none may appear.
+function checkLinks(root, html, where) {
+  assert.doesNotMatch(html, /href="#/, `${where}: bare fragment link`);
+  for (const [, href] of html.matchAll(/<a [^>]*?href="([^"]*)"/g)) {
+    if (/^(https?:|mailto:)/.test(href)) continue;
+    const [beforeHash, fragment] = href.split("#");
+    const target = beforeHash.split("?")[0];
+    if (!target) continue;
+    const file = path.join(root, "out", target === "./" ? "" : target, target.endsWith("/") || target === "./" ? "index.html" : "");
+    assert.ok(existsSync(file), `${where}: ${href} goes nowhere`);
+    if (fragment) {
+      assert.ok(readFileSync(file, "utf8").includes(`id="${fragment}"`), `${where}: ${href} has no such id`);
+    }
+  }
+}
+
+// A page's [n] markers rise in the order they first appear, each one links to
+// its entry in the list at the foot, and that list has no extras.
+function checkCitations(html, where) {
+  const marks = [...html.matchAll(/<a href="[^"#]*#src-([^"]+)" aria-label="Source (\d+)">/g)].map((m) => [m[1], Number(m[2])]);
+  const idOf = new Map();
+  let highest = 0;
+  for (const [id, n] of marks) {
+    assert.ok(n <= highest + 1, `${where}: source ${n} cited before ${highest + 1}`);
+    highest = Math.max(highest, n);
+    assert.equal(idOf.get(n) ?? id, id, `${where}: number ${n} stands for two sources`);
+    idOf.set(n, id);
+  }
+  const listed = [...html.matchAll(/<li id="src-([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(listed, [...idOf.entries()].sort((a, b) => a[0] - b[0]).map(([, id]) => id), `${where}: sources list`);
+  return listed;
+}
+
+// Under "Confirmed" and "Limits", every statement carries a citation.
+function checkConfirmedAreCited(html, where) {
+  let blocks = 0;
+  for (const [, kind, list] of html.matchAll(/<h3 class="evidence evidence-(confirmed|limits)">[\s\S]*?<\/h3>\s*<ul class="facts">([\s\S]*?)<\/ul>/g)) {
+    for (const [item] of list.matchAll(/<li>[\s\S]*?<\/li>/g)) {
+      assert.match(item, /class="cite"/, `${where}: ${kind} statement without a source: ${plainText(item)}`);
+      blocks++;
+    }
+  }
+  assert.ok(blocks > 0, `${where}: no confirmed statements found`);
+}
+
+test("builds the About page, the guides index and both guides, with working links", (t) => {
+  const root = fixture(t);
+  const result = run(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Built 4 guide and About pages/);
+
+  const expected = {
+    [PAGES.about]: { title: "About CineScan: Who Runs It and Where the Data Comes From", base: "../", h1: "About CineScan" },
+    [PAGES.index]: { title: "Cineplex Format Guides: IMAX, UltraAVX, ScreenX, 4DX | CineScan", base: "../", h1: "CineScan guides" },
+    [PAGES.formats]: { title: "IMAX vs UltraAVX vs ScreenX vs 4DX at Cineplex | CineScan", base: "../../", h1: "IMAX vs UltraAVX vs ScreenX vs 4DX at Cineplex" },
+    [PAGES.toronto]: { title: "Premium Screens at Toronto Cineplex Theatres | CineScan", base: "../../", h1: "Premium screens at Cineplex theatres in Toronto" },
+  };
+  for (const [page, want] of Object.entries(expected)) {
+    const html = read(root, `${page}index.html`);
+    assert.ok(html.includes(`<title>${want.title}</title>`), page);
+    assert.ok(want.title.length <= 70, `${page}: title is ${want.title.length} characters`);
+    const description = html.match(/<meta\s+name="description"\s+content="([^"]*)"/)[1];
+    assert.ok(description.length >= 70 && description.length <= 160, `${page}: description is ${description.length} characters`);
+    assert.match(html, new RegExp(`<link rel="canonical" href="${SITE}${page}" />`), page);
+    assert.match(html, new RegExp(`<base href="${want.base.replace(/\./g, "\\.")}" />`), page);
+    assert.match(html, /<meta name="cinescan-routing" content="path" \/>/, page);
+    assert.equal(html.match(/<h1[ >]/g).length, 1, `${page}: one h1`);
+    assert.ok(html.includes(`<h1>${want.h1}</h1>`), page);
+    assert.doesNotMatch(html, /<script src="(app|movie|seatmap)\.js">/, `${page}: guides need no scripts`);
+    assert.doesNotMatch(html, /undefined|NaN|\[object Object\]/, `${page}: a value didn't render`);
+    assert.match(html, /<a href="guides\/">Guides<\/a><\/span>/, `${page}: header link`);
+    assert.match(html, /<p class="footer-links">/, `${page}: footer links`);
+    checkLinks(root, html, page);
+    assert.ok(html.includes(`<nav class="crumbs" aria-label="Breadcrumb">`), page);
+  }
+
+  // Listed in the sitemap like every other page: by URL, with no lastmod.
+  const sitemap = read(root, "sitemap.xml");
+  for (const page of Object.keys(expected)) {
+    assert.ok(sitemap.includes(`  <url><loc>${SITE}${page}</loc></url>\n`), `${page} is in the sitemap`);
+  }
+
+  // The guides link to each other and to showtimes in each format.
+  const index = read(root, "guides/index.html");
+  assert.ok(index.includes(`href="${PAGES.formats}"`) && index.includes(`href="${PAGES.toronto}"`));
+  const formats = read(root, `${PAGES.formats}index.html`);
+  for (const tag of ["IMAX", "UltraAVX", "ScreenX", "4DX"]) {
+    assert.ok(formats.includes(`href="movies/?formats=${encodeURIComponent(tag)}"`), `${tag} showtimes link`);
+  }
+
+  // Structured data: dates and sources for the guides, and a trail that ends on the page itself.
+  const graph = (page) => JSON.parse(read(root, `${page}index.html`).match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])["@graph"];
+  for (const page of [PAGES.formats, PAGES.toronto]) {
+    const [article, trail] = graph(page);
+    assert.equal(article["@type"], "Article");
+    assert.match(article.datePublished, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(article.dateModified >= article.datePublished);
+    assert.equal(article.author.name, "ariesyous");
+    assert.equal(article.citation.length, checkCitations(read(root, `${page}index.html`), page).length);
+    assert.equal(trail["@type"], "BreadcrumbList");
+    assert.equal(trail.itemListElement.at(-1).item, `${SITE}${page}`);
+    assert.equal(trail.itemListElement[0].item, SITE);
+  }
+  assert.equal(graph(PAGES.about)[0]["@type"], "AboutPage");
+  assert.equal(graph(PAGES.index)[0].hasPart.length, 2);
+
+  // Everywhere else links to them, and the movies index points at the format guide.
+  const home = read(root, "index.html");
+  const theatre = read(root, "theatres/big-screen/index.html");
+  const missing = read(root, "404.html");
+  for (const html of [home, theatre, missing, read(root, "movies/index.html"), read(root, "movies/now-showing/index.html")]) {
+    assert.match(html, /<span class="brand-nav"> &middot; <a href="movies\/">Browse movies<\/a> &middot; <a href="guides\/">Guides<\/a><\/span>/);
+    assert.match(html, /<p class="footer-links"><a href="guides\/">Guides<\/a> &middot; <a href="about\/">About<\/a> &middot; <a href="about\/#report-an-error">Report an error<\/a><\/p>/);
+  }
+  assert.match(read(root, "movies/index.html"), /Not sure which format\? <a href="guides\/imax-vs-ultraavx-vs-screenx-vs-4dx\/">Compare IMAX, UltraAVX, ScreenX and 4DX<\/a>/);
+});
+
+test("the guides name a source for every confirmed statement, numbered in order", (t) => {
+  const root = torontoFixture(t);
+  assert.equal(run(root, "out").status, 0);
+
+  for (const page of [PAGES.formats, PAGES.toronto]) {
+    const html = read(root, `${page}index.html`);
+    checkCitations(html, page);
+    checkConfirmedAreCited(html, page);
+    assert.match(html, /Last reviewed <time datetime="\d{4}-\d{2}-\d{2}">/, page);
+    // Every source is dated.
+    for (const [item] of html.matchAll(/<li id="src-[^"]+">[\s\S]*?<\/li>/g)) assert.match(item, /checked [A-Z][a-z]+ \d+, \d{4}/, item);
+  }
+
+  // Each format has its confirmed facts, limits and what isn't published, apart.
+  const formats = read(root, `${PAGES.formats}index.html`);
+  for (const tag of ["imax", "ultraavx", "screenx", "4dx"]) {
+    const section = formats.match(new RegExp(`<section id="${tag}">[\\s\\S]*?</section>`))[0];
+    for (const kind of ["confirmed", "limits", "unknown", "observed"]) assert.match(section, new RegExp(`evidence-${kind}`), `${tag} ${kind}`);
+  }
+  // 4DX's safety notice is cited to Cineplex's own page.
+  assert.match(formats, /4DX Safety Warnings/);
+
+  // The rules for reading a tag are stated on the page.
+  assert.match(formats, /Tags never give a screen size, projector model, sound system or aspect ratio/);
+});
+
+test("the Toronto guide builds with no Toronto theatres in the manifest", (t) => {
+  const root = fixture(t); // its "Toronto" theatre isn't one the guide knows
+  assert.equal(run(root, "out").status, 0);
+  const html = read(root, `${PAGES.toronto}index.html`);
+  assert.match(html, /None of this guide’s theatres are in this build/);
+  assert.match(html, /<section id="not-published">/);
+  assert.doesNotMatch(html, /<section id="imax">/);
+  // No sections means no sources for them, and no links to them from the format guide.
+  assert.doesNotMatch(html, /cj-screenx-release|4DX Safety/);
+  checkCitations(html, PAGES.toronto);
+  assert.doesNotMatch(read(root, `${PAGES.formats}index.html`), /in Toronto<\/a>/);
+});
+
+test("the Toronto guide keeps Cineplex's badges apart from what showtimes show", (t) => {
+  const root = torontoFixture(t);
+  const result = run(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  const html = read(root, `${PAGES.toronto}index.html`);
+  checkLinks(root, html, "Toronto guide");
+  // The format guide links to each format's section here.
+  const formatGuide = read(root, `${PAGES.formats}index.html`);
+  checkLinks(root, formatGuide, "format guide");
+  for (const tag of ["IMAX", "UltraAVX", "ScreenX", "4DX"]) {
+    assert.ok(formatGuide.includes(`href="${PAGES.toronto}#${tag.toLowerCase()}"`), `${tag} Toronto link`);
+  }
+
+  // Rows run from the theatres with the most listed formats down.
+  const content = readJson("content/toronto.json").theatres;
+  const names = [...html.matchAll(/<tr><th scope="row"><a href="theatres\/[^"]+\/">([^<]+)<\/a>/g)].map((m) => m[1]);
+  assert.equal(names.length, 12);
+  const counts = names.map((short) => {
+    const info = Object.values(content).find((entry) => entry.short === short);
+    return ["IMAX", "UltraAVX", "ScreenX", "4DX"].filter((tag) => info.cineplex.includes(tag)).length;
+  });
+  assert.deepEqual(counts, [...counts].sort((a, b) => b - a));
+
+  // ✓ listed and showing (a link, with the format and theatre in its name),
+  // ✓ listed but nothing scheduled (no link), ? showing but not listed, – neither.
+  const cells = (name) => rowOf(html, `>${name}</a>`).split(/<td /).slice(1).map((cell) => `<td ${cell}`);
+  const scotiabank = cells("Scotiabank Theatre Toronto");
+  assert.match(scotiabank[0], /^<td class="yes"><a href="theatres\/scotiabank-theatre-toronto\/\?formats=IMAX" aria-label="IMAX at Scotiabank Theatre Toronto: listed by Cineplex, 1 film">/);
+  assert.match(scotiabank[1], /^<td class="yes"><a href="[^"]*\?formats=UltraAVX"/);
+  assert.match(scotiabank[2], /^<td class="yes"><a href="[^"]*\?formats=ScreenX"/);
+  assert.match(scotiabank[3], /^<td class="no">/);
+  const dundas = cells("Yonge-Dundas");
+  assert.match(dundas[0], /^<td class="yes"><a /);
+  assert.match(dundas[3], /^<td class="yes"><span class="mark" aria-hidden="true">✓<\/span><span class="sr-only">Listed by Cineplex\. <\/span><span class="cell-note">none now<\/span><\/td>/);
+  const varsity = cells("Varsity");
+  assert.match(varsity[3], /^<td class="odd"><a href="theatres\/cineplex-cinemas-varsity-and-vip\/\?formats=4DX" aria-label="4DX at Cineplex Cinemas Varsity and VIP: not on Cineplex’s page, but in showtimes">/);
+  assert.match(varsity[3], /showtimes only/);
+  assert.match(varsity[0], /^<td class="no">/);
+
+  // Only showtimes from today count; the numbers are what the files hold.
+  const live = (tag) => html.match(new RegExp(`<caption class="sr-only">${tag} showtimes from today at Toronto theatres</caption>[\\s\\S]*?</table>`))[0];
+  assert.deepEqual(cellsOf(rowOf(live("IMAX"), "Scotiabank")), ["1", "3", "1"]); // films, showtimes, tagged Laser Projection
+  assert.deepEqual(cellsOf(rowOf(live("IMAX"), "Yonge-Dundas")), ["1", "1", "0"]);
+  assert.deepEqual(cellsOf(rowOf(live("UltraAVX"), "Scotiabank")), ["1", "1", "1", "0"]); // ... tagged Dolby Atmos, Laser Projection
+  assert.deepEqual(cellsOf(rowOf(live("UltraAVX"), "Fairview")), ["0", "0", "0", "0"]); // listed, no data file
+
+  // IMAX's own listing is the only source for "with Laser", and the guide
+  // doesn't extend it to the theatres whose listing says nothing.
+  const imax = html.match(/<section id="imax">[\s\S]*?<\/section>/)[0];
+  assert.match(imax, /Scotiabank Theatre Toronto: IMAX with Laser<sup/);
+  assert.match(imax, /Cineplex Cinemas Yonge-Dundas and VIP: IMAX; IMAX’s listing doesn’t say which system<sup/);
+  assert.match(imax, /IMAX lists only Scotiabank Theatre Toronto as “IMAX with Laser”\. For the other 4 its listing doesn’t say which system/);
+  assert.equal(imax.match(/IMAX with Laser<sup/g).length, 1);
+
+  // 70mm showtimes at a GTA theatre appear as showtimes, with the tags they carry and no claim about its screen.
+  assert.match(imax, /Cineplex Cinemas Varsity and VIP<\/a> <span class="obs">70mm tag only:<\/span> <a href="movies\/epic-film\/\?formats=70mm">Epic Film<\/a><\/li>/);
+
+  // The unlisted 4DX is flagged as needing a look, in the matrix legend.
+  assert.match(html, /<span class="mark">\?<\/span> means showtimes include a format the theatre’s page doesn’t list/);
+});
+
+test("the format guide compares IMAX's own listings with Cineplex's laser tag, only as far as the showtimes show", (t) => {
+  const partly = torontoFixture(t);
+  assert.equal(run(partly, "out").status, 0);
+  const html = read(partly, `${PAGES.formats}index.html`);
+  const table = html.match(/<caption class="sr-only">IMAX’s own listing compared with Cineplex’s showtime tags, by theatre<\/caption>[\s\S]*?<\/table>/)[0];
+  assert.deepEqual(cellsOf(rowOf(table, "Scotiabank Theatre Toronto")), ["IMAX with Laser", "3", "1"]);
+  assert.deepEqual(cellsOf(rowOf(table, "Yonge-Dundas")), ["Doesn’t say which system", "1", "0"]);
+  assert.match(html, /Not every IMAX showtime at a theatre IMAX lists with laser carries the tag\./);
+
+  // With every showtime tagged, the sentence that says otherwise goes away.
+  const all = torontoFixture(t, { imax: [["IMAX", "Laser Projection"], ["IMAX", "Laser Projection"]] });
+  assert.equal(run(all, "out").status, 0);
+  assert.doesNotMatch(read(all, `${PAGES.formats}index.html`), /Not every IMAX showtime/);
+
+  // Without a Toronto manifest, the table and its sentence are left out.
+  const plain = fixture(t);
+  assert.equal(run(plain, "out").status, 0);
+  const bare = read(plain, `${PAGES.formats}index.html`);
+  assert.doesNotMatch(bare, /compared with Cineplex’s showtime tags/);
+  assert.doesNotMatch(bare, /Not every IMAX showtime/);
+});
+
+test("the About page says who maintains CineScan, where its data comes from, and how to report an error", (t) => {
+  const root = fixture(t);
+  assert.equal(run(root, "out").status, 0);
+  const html = read(root, "about/index.html");
+  for (const id of ["what-it-is", "who", "data-source", "refresh", "limits", "how-the-guides-are-written", "report-an-error"]) {
+    assert.ok(html.includes(`<section id="${id}">`), id);
+  }
+  const text = plainText(html);
+  assert.match(html, /maintained by <a href="https:\/\/github\.com\/ariesyous" rel="noopener">ariesyous<\/a> on GitHub/);
+  assert.match(html, /href="https:\/\/github\.com\/ariesyous\/cinescan\/issues\/new"/);
+  assert.match(text, /independent, fan-made project\. It isn’t affiliated with, endorsed by or sponsored by Cineplex/);
+  assert.match(text, /come from Cineplex’s own website/);
+  assert.match(text, /Seat maps are a snapshot/);
+  assert.match(text, /A format tag on a showtime is never treated as proof of a screen size, projector or sound system/);
+  // Only the GitHub handle: no email address or mail link.
+  assert.doesNotMatch(html, /mailto:|[\w.+-]+@[\w-]+\.[\w.]+/);
+});
+
+test("the About page's refresh schedule matches the scrape workflow", (t) => {
+  const workflow = readFileSync(path.join(repo, ".github/workflows/scrape.yml"), "utf8");
+  const crons = [...workflow.matchAll(/-\s*cron:\s*["']([^"']+)["']/g)].map((m) => m[1].trim().split(/\s+/));
+  assert.ok(crons.length > 0);
+  const runsPerDay = new Set(crons.map(([minute, hour]) => `${hour}:${minute}`)).size;
+  const deepDays = crons.filter((fields) => /^[0-6]$/.test(fields[4])).map((fields) => fields[4]);
+
+  const root = fixture(t);
+  assert.equal(run(root, "out").status, 0);
+  const text = plainText(read(root, "about/index.html"));
+  assert.match(text, new RegExp(`refreshed ${runsPerDay} times a day`));
+  assert.equal(runsPerDay, 12, "update the About page's times if the schedule changes");
+  assert.deepEqual(deepDays, ["4"], "the About page says the deeper scan runs on Thursdays");
+  assert.match(text, /on Thursday afternoons/);
+});
+
+test("the content files are consistent, and the Toronto guide covers exactly the manifest's Toronto theatres", async () => {
+  const { loadContent } = await import(pathToFileURL(path.join(repo, "scripts/build-guides.mjs")).href);
+  const content = await loadContent(path.join(repo, "content"));
+  const manifest = readJson("data/theatres.json");
+  const inManifest = manifest
+    .filter((theatre) => theatre.city === content.toronto.city && theatre.province === content.toronto.province)
+    .map((theatre) => theatre.slug)
+    .sort();
+  assert.deepEqual(Object.keys(content.toronto.theatres).sort(), inManifest, "a Toronto theatre opened, closed or was renamed: update content/toronto.json");
+  for (const example of content.formats.imaxExamples) {
+    assert.ok(manifest.some((theatre) => theatre.slug === example.theatre), `${example.theatre} is not in the manifest`);
+  }
+});
+
+test("content that can't be traced to a dated source fails the build", async (t) => {
+  const { loadContent, validateContent } = await import(pathToFileURL(path.join(repo, "scripts/build-guides.mjs")).href);
+  const real = await loadContent(path.join(repo, "content"));
+  const broken = (change) => {
+    const copy = structuredClone(real);
+    change(copy);
+    return () => validateContent(copy);
+  };
+  const imaxFact = (c) => c.formats.formats.IMAX.confirmed[0];
+
+  assert.doesNotThrow(() => validateContent(structuredClone(real)));
+  assert.throws(broken((c) => { imaxFact(c).sources = ["no-such-source"]; }), /unknown source "no-such-source"/);
+  assert.throws(broken((c) => { imaxFact(c).sources = []; }), /at least one source/);
+  assert.throws(broken((c) => { imaxFact(c).text = " "; }), /needs text/);
+  assert.throws(broken((c) => { c.sources[imaxFact(c).sources[0]].accessed = "2099-01-01"; }), /checked 2099-01-01, after/);
+  assert.throws(broken((c) => { delete c.sources[imaxFact(c).sources[0]].accessed; }), /needs an `accessed` date/);
+  assert.throws(broken((c) => { c.sources[imaxFact(c).sources[0]].url = "http://example.test/"; }), /must be https/);
+  assert.throws(broken((c) => { c.formats.reviewed = "soon"; }), /needs `published` and `reviewed` dates/);
+  assert.throws(broken((c) => { c.formats.formats["4DX"].unknown = []; }), /needs an `unknown` list/);
+  assert.throws(broken((c) => { delete c.toronto.theatres["scotiabank-theatre-toronto"].imax; }), /IMAX if and only if/);
+  assert.throws(broken((c) => { c.toronto.theatres["cineplex-cinemas-varsity-and-vip"].imax = { source: "imax-scotiabank-toronto", withLaser: false }; }), /IMAX if and only if/);
+  assert.throws(broken((c) => { c.toronto.theatres["scotiabank-theatre-toronto"].imax.withLaser = "yes"; }), /withLaser must be true or false/);
+
+  // And the build stops, rather than publishing, when a file is broken.
+  const root = fixture(t);
+  const file = path.join(root, "content/formats.json");
+  const formats = JSON.parse(readFileSync(file, "utf8"));
+  formats.formats.IMAX.confirmed[0].sources = ["no-such-source"];
+  writeFileSync(file, JSON.stringify(formats));
+  const result = run(root, "out");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /unknown source "no-such-source"/);
 });

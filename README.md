@@ -70,7 +70,8 @@ Live at: https://cinescan.app/
   (`/movies/<slug>/`, indexed at
   `/movies/`, which can be filtered by format, with a long filter
   collapsed behind a toggle on phones), a footer
-  directory of all theatres, and
+  directory of all theatres, an About page and sourced format guides
+  (`/about/`, `/guides/`, built from `content/`), and
   `sitemap.xml` (just the URLs: nothing records when a page's content last
   changed, so it has no `lastmod`), advertised by `robots.txt`. Both
   workflows restore the previous snapshot with `scripts/data-snapshot.mjs`;
@@ -83,6 +84,20 @@ Since the Cineplex API is unofficial and reverse-engineered, it may change
 or break without notice — the scraper is written to skip bad/missing days
 rather than overwrite good data with empty results, and to leave a
 theatre's data file untouched entirely if every request for it fails.
+
+## About page and guides
+
+`/about/` says who maintains CineScan, where its data comes from, how often it
+refreshes and what it can't promise. `/guides/` holds guides that go beyond
+showtimes: how IMAX, UltraAVX, ScreenX and 4DX differ at Cineplex, and which
+Toronto theatres have them. Their facts live in `content/*.json`, each with
+the source it came from and the date that source was checked, and
+`scripts/build-guides.mjs` fails the build if one doesn't. A guide keeps
+what a source confirms, what CineScan's own showtimes show, what isn't
+published and opinion apart, and never treats a showtime's format tag as
+proof of what equipment is in the room. To update one, re-check each source
+it cites, edit the JSON, bump `reviewed`, and run
+`node --test tests/build-site.test.mjs`; `AGENTS.md` has the details.
 
 ## Custom domain
 
