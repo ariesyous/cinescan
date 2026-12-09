@@ -10,7 +10,14 @@ import vm from "node:vm";
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const script = path.join(repo, "scripts/build-site.mjs");
 const SITE = "https://cinescan.app/";
-const run = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
+// The build prints a warning as a `::warning::` annotation under GitHub Actions and as
+// `Warning: ` anywhere else. Tests run it outside Actions unless they say otherwise, so
+// they give the same result on a laptop and in CI.
+const localEnv = { ...process.env };
+delete localEnv.GITHUB_ACTIONS;
+const run = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8", env: localEnv });
+const runInActions = (cwd, ...args) =>
+  spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8", env: { ...localEnv, GITHUB_ACTIONS: "true" } });
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 const read = (root, file) => readFileSync(path.join(root, "out", file), "utf8");
 
@@ -164,6 +171,17 @@ test("builds without a key file that can't be right, and says so", (t) => {
   writeFileSync(path.join(root, `${KEY}.txt`), `${KEY}\n`);
   assert.equal(run(root, "out").status, 0);
   assert.equal(read(root, `${KEY}.txt`).trim(), KEY);
+});
+
+test("under GitHub Actions a key file that can't be right becomes a warning annotation", (t) => {
+  const root = fixture(t);
+  writeFileSync(path.join(root, `${KEY}.txt`), OTHER_KEY);
+  const result = runInActions(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^::warning::Not publishing /m);
+  assert.doesNotMatch(result.stdout, /Warning: /);
+  assert.ok(!existsSync(path.join(root, `out/${KEY}.txt`)));
+  assert.ok(existsSync(path.join(root, "out/sitemap.xml")));
 });
 
 test("builds a page per movie across theatres, and a movies index", (t) => {
