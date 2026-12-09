@@ -376,8 +376,10 @@ map:
   behind an "Other theatres in …" button (`theatreListOpen`), since up to 40
   stacked buttons push the showtimes off a phone's screen.
   A search box (`renderTheatreDropdown`/`setupTheatrePicker`) is an
-  alternate way to jump straight to a theatre, kept in sync via
-  `selectTheatre`. Scotiabank Theatre Toronto is the default shown on load,
+  alternate way to jump straight to a theatre. `selectTheatre` leaves it
+  empty, since the heading names the theatre and a name in the box had to be
+  cleared before every search, and its list starts with the province of the
+  theatre on show. Scotiabank Theatre Toronto is the default shown on load,
   matched by `theatreId` 7402 (not by slug, since slugs are auto-generated).
   The search box is an ARIA combobox: arrow keys move a highlight
   (`setActiveOption`, `aria-activedescendant`), typing highlights the first
@@ -388,8 +390,12 @@ map:
   means every format). A "Movie" picker above it (`renderMovieSelect`,
   `selectedMovie`, the `?movie=<movieSlug>` param that movie pages link
   with) narrows the calendar to one movie, and the format chips to the ones
-  that movie plays in; like `formats`, the param only seeds the filter on a
-  URL load, and picking a theatre resets it. `renderDateBar` builds the
+  that movie plays in; like `formats`, the param seeds the filter on a URL
+  load. Picking another theatre in the list or search box carries both
+  filters over (`currentFilters`), since visitors compare theatres for one
+  movie; that theatre keeps whichever it has, and the URL is corrected once
+  its showtimes load (a `loadCount` check drops showtimes that arrive after
+  another theatre was picked). `renderDateBar` builds the
   sticky date strip from the days that survive the filter (so it also shows
   which days a format plays); chips scroll to `#day-<date>` cards, and a
   scroll listener keeps the active chip in step (`updateDateBar`) without
