@@ -34,13 +34,15 @@ Four pieces, connected only through the JSON files in `data/`:
    sessions that have a seat map, which `movie.js` turns into showtimes
    under each theatre; the page itself stays dates-only so it's small and
    crawlable), a `movies/` index (now playing / coming soon), both with a
-   `movie.js` format filter, a footer directory of every
+   `movie.js` format filter, an About page, a `guides/` index and two sourced
+   guides (see "Guides and sources"), a footer directory of every
    theatre, `404.html`, `sitemap.xml` (URLs only, no `lastmod`) and
    `robots.txt`, and copies the IndexNow key file from the repo root (both
    under "Sitemap and IndexNow"). Only dates from today
    (Toronto) onward count. It rewrites `index.html` via the
-   `<!--SITE_HEAD-->`/`<!--SITE_NAV-->`/`<!--THEATRE_DIRECTORY-->`
-   placeholders and a few regexes (title, meta tags, canonical,
+   `<!--SITE_HEAD-->`/`<!--SITE_NAV-->`/`<!--SITE_FOOTER_NAV-->`/
+   `<!--THEATRE_DIRECTORY-->` placeholders and a few regexes (title,
+   meta tags, canonical,
    `#theatre-name`, `<main>`, brand line, footer, `<body>` for movie
    pages), and fails the deploy if any no longer match. Generated pages carry
    `<meta name="cinescan-routing" content="path">` and a `<base>` pointing
@@ -324,6 +326,75 @@ map:
     once the key is live on the site. The tests use a fake `fetch` and
     never touch the network.
 
+## Guides and sources
+
+`scripts/build-guides.mjs` (imported by `build-site.mjs`, so deploy-time
+only) builds the About page and the guides from `content/*.json`:
+
+- `about/` — who maintains CineScan (the GitHub handle only, never a name
+  or email), where the data comes from, the refresh schedule, limits, how the
+  guides are written, how to report an error. Its schedule sentences repeat
+  `scrape.yml`; a test parses the workflow's crons and fails if they drift.
+- `guides/` — the index.
+- `guides/imax-vs-ultraavx-vs-screenx-vs-4dx/` — what each label promises,
+  its limits, what isn't published, and what a showtime's tag can't tell you.
+- `guides/toronto-premium-screens/` — which of the city's Cineplex theatres
+  have each format. Toronto was the pilot because it led Clarity's Canadian
+  theatre-page views; pick the next city from search demand the same way
+  rather than from a list, and generalise `torontoGuide()` and the
+  `city`/`province` keys of its content file instead of copying it.
+
+They're static pages (no scripts) that link into theatre, movie and
+`?formats=` pages for current showtimes. Keep them useful beyond the
+showtime data, and don't mint a page per theatre/format combination: an
+earlier city/format landing-page pilot was reverted (PRs #12, #13).
+
+**Evidence rules.** Every statement is one of four kinds, and the page
+labels which:
+
+- *Confirmed*: stated by a page listed in `content/sources.json`, cited by
+  number. `facts`/`confirmed`/`limits`/`checklist` items each carry source
+  ids.
+- *In CineScan's showtimes*: counted from the data snapshot at build time
+  (sessions dated today or later), under a heading that says so and with
+  when the snapshot was updated. It changes whenever the listings do.
+- *Not published*: we looked and the sources are silent. Write this instead
+  of guessing; "unknown" is never "no".
+- *Our take*: opinion, labelled as opinion. A summary of what the cited
+  facts above it say isn't opinion, so it goes with the facts.
+
+A session's format tag is never proof of a screen, projector, sound system
+or aspect ratio. Equipment claims come only from a cited page, and IMAX's own
+theatre listing is the only source for "IMAX with Laser". A theatre's
+Cineplex badge list (`content/toronto.json`) is read from its own Cineplex
+theatre page, and the matrix flags a format that shows up in showtimes but
+not on that page, so the guide reports its own staleness.
+
+**Content files.** `sources.json` maps an id to `publisher`, `title`,
+`url` (https) and `accessed` (the day it was read), plus `published` where
+the page has a date. `formats.json` and `toronto.json` each have
+`published` and `reviewed` dates and cite source ids.
+`validateContent` fails the build on a missing or unknown source, an
+`accessed` date after the file's `reviewed`, a non-https URL, a missing
+date, or a Toronto theatre that lists IMAX without an IMAX listing (or the
+reverse). A section that isn't shown (no theatre has the format) must not
+leave its sources in the list, and source numbers rise in the order a page
+first cites them; tests check both.
+
+**Reviewing.** To refresh a guide, reopen every page it cites (imax.com
+blocks plain `curl`; use a browser), fix what changed, set each source's
+`accessed`, bump the file's `reviewed` (the guide and its structured data
+show it; the sitemap lists no dates), and run the site tests. Do this about
+every three months, whenever a cited format or theatre changes, and
+whenever someone reports an error. A Toronto theatre opening, closing or
+renaming fails `the content files are consistent…` until
+`content/toronto.json` follows `data/theatres.json`.
+
+**Pitfall.** Every generated page has a `<base>` at the site root, so a bare
+`href="#id"` goes to the home page. In-page links are written as
+`guides/<slug>/#id`; a test rejects any bare fragment and checks that every
+internal link and fragment on these pages resolves.
+
 ## Constraints to respect
 
 - **The Cineplex API is unofficial and reverse-engineered** (no public
@@ -473,6 +544,8 @@ map:
   just has no previews.
 - `scripts/scrape.mjs` — see "Operating the scraper" and "Seat data" above.
 - `scripts/build-site.mjs` — see "Architecture" above.
+- `scripts/build-guides.mjs`, `content/*.json` — the About page and guides;
+  see "Guides and sources".
 - `scripts/indexnow.mjs` and the `<key>.txt` file at the repo root — see
   "Sitemap and IndexNow" above.
 - `scripts/fetch-theatres.mjs` — regenerates `data/theatres.json` from
@@ -494,16 +567,22 @@ map:
   replacement, restoration, race refusal and invalid-data refusal against
   temporary local Git remotes. The Storage checks workflow runs these in CI.
 - Run `node --test tests/build-site.test.mjs` after changing `index.html`,
-  `movie.js`, `seatmap.js` or `build-site.mjs`; it builds against the real
-  template, and runs the pure functions of `movie.js` (showtimes, seat-file
-  lookup) and `seatmap.js` in a `node:vm` context (they only define
+  `movie.js`, `seatmap.js`, `build-site.mjs`, `build-guides.mjs` or anything
+  in `content/`; it builds against the real template and content, checks
+  the guides (every link and #fragment resolves, citations are numbered in
+  order and every confirmed statement has one, the About page's schedule
+  matches `scrape.yml`, the Toronto content covers exactly the manifest's
+  Toronto theatres), and runs the pure functions of `movie.js` (showtimes,
+  seat-file lookup) and `seatmap.js` in a `node:vm` context (they only define
   functions when the page has no filter element, or until a map is shown, so
   there's no DOM to fake). The Site checks workflow runs it in CI. To
   preview the deployed shape, run `node scripts/build-site.mjs _site` and
   serve `_site/` at the server root (matching https://cinescan.app/). Hover
   and tap behavior isn't covered: hover a showtime on a movie page and on a
   theatre page, and with the browser's Mobile viewport check that a first
-  tap previews the seats and a second opens tickets.
+  tap previews the seats and a second opens tickets. The guides' tables
+  and matrix are laid out for a phone too: check them at the Mobile
+  viewport, where nothing should scroll sideways at 375px.
 - Run `node --test tests/indexnow.test.mjs` after changing
   `scripts/indexnow.mjs`: it covers which URLs are sent, the key check, every
   way a request can fail without failing the run, and the command line. It

@@ -1,0 +1,274 @@
+{
+  "_about": "Facts for the format comparison guide. Every entry under confirmed/limits needs `sources` (ids from sources.json); `unknown` and `take` are not facts and carry none. Re-check the sources and bump `reviewed` (and each source's `accessed`) when you edit anything. See 'Guides and sources' in AGENTS.md.",
+  "published": "2026-12-08",
+  "reviewed": "2026-12-08",
+  "formats": {
+    "IMAX": {
+      "get": "A larger, curved screen and a custom sound system. Select films open up to a taller picture.",
+      "watch": "The taller picture is for select films only, and IMAX’s systems differ from theatre to theatre.",
+      "confirmed": [
+        {
+          "text": "In July 2023 IMAX and Cineplex said they had 29 IMAX locations in Canada, with their agreement renewed through 2028.",
+          "sources": [
+            "imax-cineplex-2023"
+          ]
+        },
+        {
+          "text": "Cineplex describes an IMAX auditorium as a larger, curved screen with a custom sound system, and says that for select films the expanded aspect ratio shows up to 26% more picture.",
+          "sources": [
+            "cineplex-formats-article"
+          ]
+        },
+        {
+          "text": "IMAX says filmmakers in its Filmed for IMAX program shoot with its 1.90:1 or 1.43:1 aspect ratios in mind, using expanded scenes that open vertically to fill the screen.",
+          "sources": [
+            "imax-filmed-for-imax"
+          ]
+        },
+        {
+          "text": "IMAX with Laser is a specific IMAX system pairing 4K laser projection with 12-channel sound, which IMAX launched in 2015.",
+          "sources": [
+            "imax-with-laser"
+          ]
+        },
+        {
+          "text": "IMAX’s own theatre listings name “IMAX with Laser” for some Cineplex theatres (Scotiabank Theatre Toronto, for example) and name no system for others (Yonge-Dundas, for example).",
+          "sources": [
+            "imax-scotiabank-toronto",
+            "imax-yonge-dundas"
+          ]
+        },
+        {
+          "text": "Some IMAX showings use 70mm film. Cineplex labels these “70mm” and describes the format as projecting film in its native format, with a crisper image (three times the resolution of standard digital, it says). IMAX publishes a theatre list for each 70mm release; its list for Dune: Part Three, published in August 2026, names nine in Canada.",
+          "sources": [
+            "cineplex-tag-definitions",
+            "imax-dune-70mm"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "A film in an IMAX auditorium doesn’t automatically get the expanded picture. Cineplex says that is for select films.",
+          "sources": [
+            "cineplex-formats-article"
+          ]
+        },
+        {
+          "text": "Cineplex’s “IMAX” label doesn’t say which IMAX system a room has. IMAX, IMAX HFR and IMAX 3D HFR share one description on Cineplex’s own pages.",
+          "sources": [
+            "cineplex-tag-definitions"
+          ]
+        }
+      ],
+      "unknown": [
+        "Screen size and seat count for each IMAX auditorium. The Cineplex and IMAX pages we reviewed don’t list them.",
+        "Which IMAX system a theatre uses where IMAX’s listing doesn’t name one."
+      ]
+    },
+    "UltraAVX": {
+      "get": "Cineplex’s upgraded auditorium: a larger screen, surround sound and leather seating.",
+      "watch": "Dolby Atmos and laser projection are only at select locations, and the UltraAVX label doesn’t say which.",
+      "confirmed": [
+        {
+          "text": "UltraAVX is Cineplex’s own premium format. Cineplex describes it as an upgraded auditorium with large screens, top-of-the-line projectors, dynamic surround sound and comfortable leather seating.",
+          "sources": [
+            "cineplex-ultraavx",
+            "cj-screenx-release"
+          ]
+        },
+        {
+          "text": "Cineplex says select locations offer Dolby Atmos sound, and its October 2025 format guide says select locations add laser projection.",
+          "sources": [
+            "cineplex-ultraavx",
+            "cineplex-formats-article"
+          ]
+        },
+        {
+          "text": "At select locations Cineplex also offers D-BOX motion seating and ScreenX inside UltraAVX auditoriums.",
+          "sources": [
+            "cineplex-ultraavx",
+            "cineplex-screenx"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "UltraAVX on its own doesn’t promise Dolby Atmos or laser projection, because Cineplex says both are offered at select locations only.",
+          "sources": [
+            "cineplex-ultraavx",
+            "cineplex-formats-article"
+          ]
+        }
+      ],
+      "unknown": [
+        "How many UltraAVX auditoriums a theatre has, and which of them have Dolby Atmos or laser projection. Cineplex lists formats for the theatre as a whole, not room by room."
+      ]
+    },
+    "ScreenX": {
+      "get": "The picture extends onto the auditorium’s side walls for a 270-degree view.",
+      "watch": "The side walls are used only in select scenes.",
+      "confirmed": [
+        {
+          "text": "ScreenX is a format from CJ 4DPLEX: a multi-projection system that extends the image onto the auditorium’s side walls for a 270-degree view.",
+          "sources": [
+            "cj-screenx-release"
+          ]
+        },
+        {
+          "text": "Cineplex says the extended imagery fills your peripheral vision in select scenes.",
+          "sources": [
+            "cineplex-screenx",
+            "cineplex-formats-article"
+          ]
+        },
+        {
+          "text": "Cineplex’s first ScreenX auditorium opened in December 2018. After three more announced in July 2024, Cineplex said it would have 20.",
+          "sources": [
+            "cj-screenx-release"
+          ]
+        },
+        {
+          "text": "Some ScreenX auditoriums are combined with UltraAVX, at select locations.",
+          "sources": [
+            "cj-screenx-release",
+            "cineplex-screenx"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "The side-wall imagery is limited to select scenes in a film.",
+          "sources": [
+            "cineplex-screenx",
+            "cineplex-formats-article"
+          ]
+        }
+      ],
+      "unknown": [
+        "Which scenes of a given film use the side walls. The pages we reviewed don’t say.",
+        "Which theatres combine ScreenX with UltraAVX. Cineplex says only “select locations”."
+      ]
+    },
+    "4DX": {
+      "get": "Motion seats plus effects such as wind, water, fog, lightning and scent.",
+      "watch": "Not suited to everyone: Cineplex lists medical, age and height cautions, and sets rules for drinks and children.",
+      "confirmed": [
+        {
+          "text": "4DX is a format from CJ 4DPLEX that pairs motion seats with in-room effects. Cineplex lists motion, water, fog, wind, vibration, lightning, bubbles, scent, rain and snow; CJ 4DPLEX counts more than 21 effects in all.",
+          "sources": [
+            "cineplex-4dx",
+            "cj-screenx-release"
+          ]
+        },
+        {
+          "text": "Cineplex opened its first 4DX auditorium at Yonge-Dundas in November 2016 and ran seven 4DX locations as of July 2024.",
+          "sources": [
+            "cj-screenx-release"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "Cineplex’s safety notice says 4DX may not suit people with high blood pressure, heart, back or neck conditions or epilepsy, people prone to motion sickness, pregnant women, or people sensitive to scents, loud noises or flashing lights.",
+          "sources": [
+            "cineplex-4dx-safety"
+          ]
+        },
+        {
+          "text": "The same notice lists children under 4 and anyone under 102 cm (3′4″) tall among those it may not suit, and says children aged 4 to 7 must be accompanied by a parent or guardian.",
+          "sources": [
+            "cineplex-4dx-safety"
+          ]
+        },
+        {
+          "text": "Children can’t sit on a guardian’s lap or use booster seats. Drinks need a lid. Scent, bubble and water effects can stain clothing (silk especially), and ads before the film may play with effects.",
+          "sources": [
+            "cineplex-4dx-safety"
+          ]
+        },
+        {
+          "text": "Cineplex says the environment isn’t suitable for service animals and recommends they don’t stay on the 4DX platform.",
+          "sources": [
+            "cineplex-4dx-safety"
+          ]
+        }
+      ],
+      "unknown": [
+        "Which effects a particular film uses. The pages we reviewed list what 4DX can do, not what each film triggers."
+      ]
+    }
+  },
+  "take": [
+    {
+      "tag": "IMAX",
+      "text": "For a film made for IMAX it’s the one to pick. First check that the film is one of the select titles with the expanded picture, and that the theatre’s IMAX listing names the system you want."
+    },
+    {
+      "tag": "UltraAVX",
+      "text": "The everyday upgrade, by Cineplex’s own description: a larger screen, surround sound, leather seats. If sound is the reason, check that the theatre’s page on Cineplex lists Dolby Atmos and that your showtime carries the Dolby Atmos tag."
+    },
+    {
+      "tag": "ScreenX",
+      "text": "Worth trying if you like the idea of the picture reaching around you, but expect it in select scenes, not the whole film."
+    },
+    {
+      "tag": "4DX",
+      "text": "More ride than screening. Read the safety notice first, and skip it if motion, scents or flashing lights bother you."
+    }
+  ],
+  "imaxExamples": [
+    {
+      "theatre": "scotiabank-theatre-toronto",
+      "withLaser": true,
+      "source": "imax-scotiabank-toronto"
+    },
+    {
+      "theatre": "cineplex-cinemas-coquitlam-and-vip",
+      "withLaser": true,
+      "source": "imax-coquitlam"
+    },
+    {
+      "theatre": "cineplex-odeon-south-edmonton-cinemas",
+      "withLaser": true,
+      "source": "imax-south-edmonton"
+    },
+    {
+      "theatre": "cineplex-cinemas-yongedundas-and-vip",
+      "withLaser": false,
+      "source": "imax-yonge-dundas"
+    }
+  ],
+  "tagRules": [
+    "A tag means Cineplex sells that session under that name. It is the most CineScan can say.",
+    "A missing tag proves nothing. A theatre can have a system that Cineplex doesn’t label; IMAX with Laser is the clearest case.",
+    "Tags never give a screen size, projector model, sound system or aspect ratio. When a guide gives one of those, it comes from a source the guide names."
+  ],
+  "checklist": [
+    {
+      "text": "Open the theatre’s page on Cineplex.com. The experience badges there list the formats that location offers.",
+      "sources": [
+        "cineplex-theatre-scotiabank-theatre-toronto"
+      ]
+    },
+    {
+      "text": "For IMAX, open the theatre’s listing on IMAX.com and look in its amenities for “IMAX with Laser”.",
+      "sources": [
+        "imax-scotiabank-toronto"
+      ]
+    },
+    {
+      "text": "For 4DX, read Cineplex’s safety notice before you book.",
+      "sources": [
+        "cineplex-4dx-safety"
+      ]
+    },
+    {
+      "text": "Remember that Cineplex offers Dolby Atmos, laser projection, D-BOX in UltraAVX and ScreenX in UltraAVX at select locations only, so confirm the exact theatre.",
+      "sources": [
+        "cineplex-ultraavx",
+        "cineplex-screenx",
+        "cineplex-formats-article"
+      ]
+    }
+  ]
+}

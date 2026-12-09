@@ -1,0 +1,167 @@
+{
+  "_about": "Facts for the Toronto premium-screen guide. `cineplex` is the list of experience badges shown on that theatre's own Cineplex page (source id cineplex-theatre-<slug>). `imax` is what IMAX's own listing for the theatre shows (source id given), where `withLaser` is true only if its amenities name “IMAX with Laser”. Re-check each page and bump `reviewed` and the sources' `accessed` dates when you edit anything. Every theatre in the manifest whose city is Toronto must appear here, and the other way round. See 'Guides and sources' in AGENTS.md.",
+  "published": "2026-12-08",
+  "reviewed": "2026-12-08",
+  "city": "Toronto",
+  "province": "ON",
+  "theatres": {
+    "cineplex-cinemas-empress-walk": {
+      "short": "Empress Walk",
+      "address": "5095 Yonge Street",
+      "cineplex": [
+        "IMAX",
+        "3D",
+        "D-BOX"
+      ],
+      "imax": {
+        "source": "imax-empress-walk",
+        "withLaser": false
+      }
+    },
+    "cineplex-cinemas-fairview-mall": {
+      "short": "Fairview Mall",
+      "address": "1800 Sheppard Avenue East",
+      "cineplex": [
+        "UltraAVX",
+        "3D",
+        "D-BOX",
+        "Dolby Atmos"
+      ]
+    },
+    "cineplex-cinemas-queensway-and-vip": {
+      "short": "Queensway",
+      "address": "1025 The Queensway",
+      "cineplex": [
+        "UltraAVX",
+        "ScreenX",
+        "3D",
+        "D-BOX",
+        "Dolby Atmos"
+      ]
+    },
+    "cineplex-cinemas-scarborough": {
+      "short": "Scarborough",
+      "address": "300 Borough Drive, Scarborough Town Centre",
+      "cineplex": [
+        "UltraAVX",
+        "ScreenX",
+        "3D",
+        "D-BOX",
+        "Dolby Atmos"
+      ]
+    },
+    "cineplex-cinemas-varsity-and-vip": {
+      "short": "Varsity",
+      "address": "55 Bloor Street West",
+      "cineplex": [
+        "3D"
+      ]
+    },
+    "cineplex-cinemas-yongedundas-and-vip": {
+      "short": "Yonge-Dundas",
+      "address": "10 Dundas Street East",
+      "cineplex": [
+        "UltraAVX",
+        "IMAX",
+        "4DX",
+        "3D",
+        "D-BOX",
+        "Dolby Atmos"
+      ],
+      "imax": {
+        "source": "imax-yonge-dundas",
+        "withLaser": false
+      }
+    },
+    "cineplex-cinemas-yongeeglinton-and-vip": {
+      "short": "Yonge-Eglinton",
+      "address": "2300 Yonge Street",
+      "cineplex": [
+        "UltraAVX",
+        "IMAX",
+        "3D",
+        "D-BOX",
+        "Recliner",
+        "Dolby Atmos"
+      ],
+      "imax": {
+        "source": "imax-yonge-eglinton",
+        "withLaser": false
+      }
+    },
+    "cineplex-cinemas-yorkdale": {
+      "short": "Yorkdale",
+      "address": "3401 Dufferin Street, Yorkdale Shopping Centre",
+      "cineplex": [
+        "UltraAVX",
+        "ScreenX",
+        "3D",
+        "D-BOX",
+        "Dolby Atmos"
+      ]
+    },
+    "cineplex-odeon-eglinton-town-centre-cinemas": {
+      "short": "Eglinton Town Centre",
+      "address": "22 Lebovic Avenue",
+      "cineplex": [
+        "UltraAVX",
+        "IMAX",
+        "3D",
+        "D-BOX"
+      ],
+      "imax": {
+        "source": "imax-eglinton-town-centre",
+        "withLaser": false
+      }
+    },
+    "cineplex-odeon-morningside-cinemas": {
+      "short": "Morningside",
+      "address": "785 Milner Avenue",
+      "cineplex": [
+        "3D"
+      ]
+    },
+    "cineplex-vip-cinemas-don-mills-age-restricted-19": {
+      "short": "Don Mills VIP (19+)",
+      "address": "12 Marie Labatte Road, Shops at Don Mills",
+      "cineplex": [
+        "3D",
+        "Recliner"
+      ]
+    },
+    "scotiabank-theatre-toronto": {
+      "short": "Scotiabank Theatre Toronto",
+      "address": "259 Richmond Street West",
+      "cineplex": [
+        "UltraAVX",
+        "IMAX",
+        "ScreenX",
+        "3D",
+        "D-BOX"
+      ],
+      "imax": {
+        "source": "imax-scotiabank-toronto",
+        "withLaser": true
+      }
+    }
+  },
+  "facts": {
+    "firstFourDx": {
+      "text": "Cineplex’s first 4DX auditorium opened at Yonge-Dundas in November 2016.",
+      "sources": [
+        "cj-screenx-release"
+      ]
+    },
+    "dune70mm": {
+      "text": "For Dune: Part Three in IMAX 70mm film, IMAX’s August 2026 Canadian theatre list names no theatre inside the City of Toronto. It files Cineplex Cinemas Mississauga & IMAX and Cineplex Cinemas Vaughan under “Toronto, ON”, though both are in the wider GTA.",
+      "sources": [
+        "imax-dune-70mm"
+      ]
+    }
+  },
+  "unknown": [
+    "How many auditoriums each theatre has in each format, and their screen sizes or seat counts. Cineplex’s and IMAX’s pages list formats for the theatre, not room by room.",
+    "Which UltraAVX auditoriums have laser projection. The theatre pages don’t say, so the “Laser Projection” session tag is the only sign, and it isn’t proof.",
+    "Whether any of these theatres’ ScreenX auditoriums is also an UltraAVX one. Cineplex says only that some are, at “select locations”."
+  ]
+}

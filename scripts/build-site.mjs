@@ -16,6 +16,10 @@
 //   page itself stays small and crawlable. Hovering a time previews its seat
 //   map (seatmap.js, which movie pages load first), read from the theatre's
 //   own data file only when asked.
+// - An About page, a guides/ index, a sourced comparison of IMAX, UltraAVX,
+//   ScreenX and 4DX and a Toronto premium-screen guide (build-guides.mjs, from
+//   content/*.json). They're static pages that link into the theatre and movie
+//   pages with ?formats=, and their facts each name a source.
 // - A crawlable directory of every theatre in each page's footer, since the
 //   region picker is built from buttons rather than links.
 // - sitemap.xml listing every page and a root robots.txt advertising it.
@@ -32,6 +36,7 @@
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { buildGuidePages, loadContent } from "./build-guides.mjs";
 
 const SITE_URL = "https://cinescan.app/";
 const COPY = ["app.js", "movie.js", "seatmap.js", "style.css", "assets", "data"];
@@ -743,7 +748,7 @@ function moviesIndexPage(template, movies, today) {
     },
     heading: "Movies at Cineplex theatres in Canada",
     intro: [
-      `    <p class="refresh-note">Pick a movie to see every theatre showing it, by format and date.</p>`,
+      `    <p class="refresh-note">Pick a movie to see every theatre showing it, by format and date. Not sure which format? <a href="guides/imax-vs-ultraavx-vs-screenx-vs-4dx/">Compare IMAX, UltraAVX, ScreenX and 4DX</a>.</p>`,
       renderFormatFilter(byFrequency(movieCounts), movieCounts),
     ].join("\n"),
     main: [
@@ -880,8 +885,16 @@ async function main() {
   shared = replaceOnce(
     shared,
     /<!--SITE_NAV-->/,
-    () => `<span class="brand-nav"> &middot; <a href="movies/">Browse movies</a></span>`,
+    () =>
+      `<span class="brand-nav"> &middot; <a href="movies/">Browse movies</a> &middot; <a href="guides/">Guides</a></span>`,
     "<!--SITE_NAV--> placeholder"
+  );
+  shared = replaceOnce(
+    shared,
+    /<!--SITE_FOOTER_NAV-->/,
+    () =>
+      `<p class="footer-links"><a href="guides/">Guides</a> &middot; <a href="about/">About</a> &middot; <a href="about/#report-an-error">Report an error</a></p>`,
+    "<!--SITE_FOOTER_NAV--> placeholder"
   );
 
   const theatreUrls = [];
@@ -898,9 +911,16 @@ async function main() {
   }
   await writePage(outDir, "movies/", moviesIndexPage(shared, movies, today));
 
+  const guidePages = buildGuidePages(
+    { SITE_URL, escapeHtml, staticPage, movieSlug, tagSlug, theatrePath },
+    { template: shared, content: await loadContent(), theatres, dataBySlug, today }
+  );
+  for (const page of guidePages) await writePage(outDir, page.path, page.html);
+  const guideUrls = guidePages.map((page) => SITE_URL + page.path);
+
   await writeFile(path.join(outDir, "index.html"), homePage(shared));
   await writeFile(path.join(outDir, "404.html"), notFoundPage(shared));
-  await writeFile(path.join(outDir, "sitemap.xml"), sitemap([SITE_URL, SITE_URL + "movies/", ...movieUrls, ...theatreUrls]));
+  await writeFile(path.join(outDir, "sitemap.xml"), sitemap([SITE_URL, SITE_URL + "movies/", ...guideUrls, ...movieUrls, ...theatreUrls]));
 
   await writeFile(
     path.join(outDir, "robots.txt"),
@@ -913,6 +933,7 @@ async function main() {
     `Built ${theatres.length} theatre pages and ${movies.size} movie pages into ${rel}` +
       (missing ? ` (${missing} theatres without data files)` : "")
   );
+  console.log(`Built ${guidePages.length} guide and About pages`);
 }
 
 main().catch((err) => {
