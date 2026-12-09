@@ -10,7 +10,14 @@ import vm from "node:vm";
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const script = path.join(repo, "scripts/build-site.mjs");
 const SITE = "https://cinescan.app/";
-const run = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
+// The build prints a warning as a `::warning::` annotation under GitHub Actions and as
+// `Warning: ` anywhere else. Tests run it outside Actions unless they say otherwise, so
+// they give the same result on a laptop and in CI.
+const localEnv = { ...process.env };
+delete localEnv.GITHUB_ACTIONS;
+const run = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8", env: localEnv });
+const runInActions = (cwd, ...args) =>
+  spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8", env: { ...localEnv, GITHUB_ACTIONS: "true" } });
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 const read = (root, file) => readFileSync(path.join(root, "out", file), "utf8");
 
@@ -81,12 +88,15 @@ test("builds theatre pages, home page and sitemap", (t) => {
   assert.match(home, /"@type": "WebSite"/);
   assert.match(home, /All 3 Cineplex theatres in Canada/);
 
+  // URLs only. A <lastmod> is worth sending only if it says when a page's
+  // content changed, which nothing records; the scrape time (the two data files
+  // above have different ones) only says that a scrape ran.
   const sitemap = read(root, "sitemap.xml");
   assert.equal(sitemap.match(/<url>/g).length, 7);
-  assert.match(sitemap, new RegExp(`<loc>${SITE}</loc><lastmod>2026-10-08T00:00:00.000Z</lastmod>`));
-  assert.match(sitemap, new RegExp(`<loc>${SITE}movies/</loc>`));
-  assert.match(sitemap, new RegExp(`<loc>${SITE}movies/now-showing/</loc><lastmod>2026-10-08T00:00:00.000Z</lastmod>`));
-  assert.match(sitemap, new RegExp(`<loc>${SITE}theatres/no-data/</loc></url>`));
+  assert.doesNotMatch(sitemap, /lastmod|2026-10-0/);
+  for (const url of ["", "movies/", "movies/now-showing/", "movies/advance-sale/", "theatres/big-screen/", "theatres/no-data/", "theatres/petit-ecran/"]) {
+    assert.ok(sitemap.includes(`  <url><loc>${SITE}${url}</loc></url>\n`), url);
+  }
   assert.doesNotMatch(sitemap, /gone-already/);
   assert.equal(read(root, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
 
@@ -104,6 +114,74 @@ test("builds theatre pages, home page and sitemap", (t) => {
   for (const copied of ["app.js", "movie.js", "seatmap.js", "style.css", "assets/favicon.svg", "data/big-screen.json"]) {
     assert.ok(existsSync(path.join(root, "out", copied)), copied);
   }
+});
+
+// What IndexNow checks: <key>.txt at the site root, holding the key. The key is
+// public by design, so it's committed at the repo root and copied into the site.
+const KEY = "0123456789abcdef0123456789abcdef";
+const OTHER_KEY = "fedcba9876543210fedcba9876543210";
+// Not a key file's form (lower-case hex only), and not OTHER_KEY in capitals:
+// file names that differ only in case are one file on Windows and macOS.
+const UPPER_CASE_KEY = "ABCDEF0123456789ABCDEF0123456789";
+
+test("publishes the IndexNow key file at the site root, and nothing else like it", (t) => {
+  const root = fixture(t);
+  writeFileSync(path.join(root, `${KEY}.txt`), KEY);
+  writeFileSync(path.join(root, "notes.txt"), "not a key, and not published");
+  writeFileSync(path.join(root, `${UPPER_CASE_KEY}.txt`), UPPER_CASE_KEY);
+  const result = run(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /Warning|::warning/);
+
+  assert.equal(read(root, `${KEY}.txt`), KEY);
+  assert.ok(!existsSync(path.join(root, "out/notes.txt")));
+  assert.ok(!existsSync(path.join(root, `out/${UPPER_CASE_KEY}.txt`)));
+  assert.doesNotMatch(read(root, "sitemap.xml"), new RegExp(KEY));
+  assert.doesNotMatch(read(root, "robots.txt"), new RegExp(KEY));
+
+  // Without one the site builds as before: the only .txt in it is robots.txt.
+  const bare = fixture(t);
+  assert.equal(run(bare, "out").status, 0);
+  assert.ok(!existsSync(path.join(bare, `out/${KEY}.txt`)));
+});
+
+test("builds without a key file that can't be right, and says so", (t) => {
+  const cases = {
+    "a key file that holds another key": (root) => writeFileSync(path.join(root, `${KEY}.txt`), OTHER_KEY),
+    "a key file that holds more than its key": (root) => writeFileSync(path.join(root, `${KEY}.txt`), `${KEY}\nextra`),
+    "two key files": (root) => {
+      writeFileSync(path.join(root, `${KEY}.txt`), KEY);
+      writeFileSync(path.join(root, `${OTHER_KEY}.txt`), OTHER_KEY);
+    },
+    "a key file that can't be read": (root) => mkdirSync(path.join(root, `${KEY}.txt`)),
+  };
+  for (const [name, setup] of Object.entries(cases)) {
+    const root = fixture(t);
+    setup(root);
+    const result = run(root, "out");
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    assert.match(result.stdout, /Warning: Not publishing/, name);
+    assert.ok(!existsSync(path.join(root, `out/${KEY}.txt`)), name);
+    assert.ok(!existsSync(path.join(root, `out/${OTHER_KEY}.txt`)), name);
+    assert.ok(existsSync(path.join(root, "out/sitemap.xml")), name);
+  }
+
+  // A trailing newline from an editor is fine: engines trim it too.
+  const root = fixture(t);
+  writeFileSync(path.join(root, `${KEY}.txt`), `${KEY}\n`);
+  assert.equal(run(root, "out").status, 0);
+  assert.equal(read(root, `${KEY}.txt`).trim(), KEY);
+});
+
+test("under GitHub Actions a key file that can't be right becomes a warning annotation", (t) => {
+  const root = fixture(t);
+  writeFileSync(path.join(root, `${KEY}.txt`), OTHER_KEY);
+  const result = runInActions(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^::warning::Not publishing /m);
+  assert.doesNotMatch(result.stdout, /Warning: /);
+  assert.ok(!existsSync(path.join(root, `out/${KEY}.txt`)));
+  assert.ok(existsSync(path.join(root, "out/sitemap.xml")));
 });
 
 test("builds a page per movie across theatres, and a movies index", (t) => {

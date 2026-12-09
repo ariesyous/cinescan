@@ -35,7 +35,9 @@ Four pieces, connected only through the JSON files in `data/`:
    under each theatre; the page itself stays dates-only so it's small and
    crawlable), a `movies/` index (now playing / coming soon), both with a
    `movie.js` format filter, a footer directory of every
-   theatre, `404.html`, `sitemap.xml` and `robots.txt`. Only dates from today
+   theatre, `404.html`, `sitemap.xml` (URLs only, no `lastmod`) and
+   `robots.txt`, and copies the IndexNow key file from the repo root (both
+   under "Sitemap and IndexNow"). Only dates from today
    (Toronto) onward count. It rewrites `index.html` via the
    `<!--SITE_HEAD-->`/`<!--SITE_NAV-->`/`<!--THEATRE_DIRECTORY-->`
    placeholders and a few regexes (title, meta tags, canonical,
@@ -270,6 +272,58 @@ map:
   seats but different links (about one session in ten). The data path comes
   from the slug, which a test checks against `data/theatres.json`.
 
+## Sitemap and IndexNow
+
+- **`sitemap.xml` lists URLs only, with no `<lastmod>`.** Google uses that
+  field only when it's consistently and verifiably accurate, and is fine
+  with it left out. It used to carry the scrape's `updatedAt`, which says a
+  scrape ran (about twelve times a day), not that a page differs: a scrape
+  that moves no showtime changes no page's HTML, except `dateModified` in
+  each theatre page's structured data, which is the scrape time too. So
+  every page claimed to change constantly, and crawlers learn to ignore a
+  field like that. Don't derive it from `updatedAt` again. A true `lastmod`
+  needs each page's last change kept between deploys (say, by comparing each
+  build's pages with the live site's), which isn't worth that machinery yet;
+  note that movie pages do differ from day to day, since past days drop out
+  of their date ranges.
+- **IndexNow** tells Bing (and so the assistants and DuckDuckGo that search
+  through it), Yandex, Naver, Seznam and Yep about new and removed pages
+  right after a deploy, instead of waiting for their next crawl. Google
+  doesn't take part: it has the sitemap, and Search Console's manual
+  "Request indexing" for single pages. `pages.yml` saves the live
+  `sitemap.xml` just before deploying ("Save the live sitemap"), then runs
+  `scripts/indexnow.mjs` once the deploy has succeeded ("Notify IndexNow").
+  - It sends the URLs in the new sitemap that weren't in the live one, and
+    those that were but aren't any more (they now 404, which IndexNow also
+    wants to hear about). IndexNow is for changes, not the whole site: its
+    FAQ asks senders not to resubmit unchanged URLs, and there are about
+    twelve deploys a day, so the default isn't every page. With no readable
+    live sitemap, nothing is sent. A manual run of the Pages workflow has an
+    `indexnow_all` input (`--all`) that sends every page, for after a
+    redesign.
+  - **A failed notification must never fail a deploy.** The script reports
+    problems as warning annotations and exits 0; it waits for the key file
+    to be served before sending, since a deploy can lag, and every request
+    has a timeout; the step is `continue-on-error` with its own
+    `timeout-minutes`, because a stuck step would hold up the next deploy
+    through the `pages` concurrency group. Keep all of that if you change
+    it.
+  - The **key** is a `<32 lower-case hex digits>.txt` file at the repo root
+    holding just the key. It's public by design (the site serves it so
+    engines can check that we own the site), so it's committed.
+    `build-site.mjs` copies it to the site root, and warns and skips it
+    when it's malformed or there are several, rather than failing the
+    build; `indexnow.mjs` makes the same checks. To rotate the key, add the
+    new file and delete the old one in the same change. `KEY_FILE` is
+    duplicated in both scripts; keep the pair identical. `build-site.mjs`
+    doesn't import `indexnow.mjs`, so nothing in IndexNow can break the
+    build.
+  - After a local build, `node scripts/indexnow.mjs --dry-run --previous
+    <an older sitemap.xml> _site` prints what would be sent. Without
+    `--dry-run` it really notifies the search engines, which only works
+    once the key is live on the site. The tests use a fake `fetch` and
+    never touch the network.
+
 ## Constraints to respect
 
 - **The Cineplex API is unofficial and reverse-engineered** (no public
@@ -328,7 +382,8 @@ map:
 - GitHub Pages deploys `_site/` (built from the `master` checkout plus
   the restored `data` snapshot) using `.github/workflows/pages.yml`. Only
   `app.js`, `movie.js`, `seatmap.js`, `style.css`, `assets/`, `data/` and the
-  generated HTML, per-movie `showtimes.json`, sitemap and robots.txt are
+  generated HTML, per-movie `showtimes.json`, sitemap, robots.txt and the
+  IndexNow key file are
   published at https://cinescan.app/. Anything in
   them is publicly served as-is — this is a public repo, so don't add
   anything (real API keys beyond the already-public Cineplex one, personal
@@ -418,6 +473,8 @@ map:
   just has no previews.
 - `scripts/scrape.mjs` — see "Operating the scraper" and "Seat data" above.
 - `scripts/build-site.mjs` — see "Architecture" above.
+- `scripts/indexnow.mjs` and the `<key>.txt` file at the repo root — see
+  "Sitemap and IndexNow" above.
 - `scripts/fetch-theatres.mjs` — regenerates `data/theatres.json` from
   Cineplex's theatre-list endpoint. Also assigns each theatre's `metro`
   field from a hand-maintained `METRO_CITIES` list — add a city there if a
@@ -447,6 +504,13 @@ map:
   and tap behavior isn't covered: hover a showtime on a movie page and on a
   theatre page, and with the browser's Mobile viewport check that a first
   tap previews the seats and a second opens tickets.
+- Run `node --test tests/indexnow.test.mjs` after changing
+  `scripts/indexnow.mjs`: it covers which URLs are sent, the key check, every
+  way a request can fail without failing the run, and the command line. It
+  also checks that the repo's own key file is there and holds its key, so a
+  renamed, emptied or deleted key fails a PR instead of quietly ending the
+  notifications. The Site checks workflow runs it and `build-site.test.mjs`
+  together, including when a root `.txt` file (the key) changes.
 - Run `node scripts/scrape.mjs` (or `SCRAPE_MODE=quick node scripts/scrape.mjs`
   for a much faster near-window-only pass) locally to regenerate `data/*.json`
   and sanity-check the output.
