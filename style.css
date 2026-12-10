@@ -10,9 +10,12 @@
   --seat-dbox: #f5a623;
 
   /* Label colours. Text on them is white, or --tag-ink-dark on the light ones;
-     each pairing is at least 4.5:1. Check that when adding or changing one. */
+     each pairing is at least 4.5:1. Check that when adding or changing one.
+     Colour is kept for the premium screens and seats (plus 3D) that people
+     filter for; every other tag shares one quiet neutral. */
   --tag-ink-dark: #14161b;
-  --tag-regular: #5b6272;
+  --tag-neutral: #343945;
+  --tag-neutral-ink: #d4d7dd;
   --tag-imax: #f2b134;
   --tag-ultraavx: #8457ea;
   --tag-screenx: #06b6d4;
@@ -21,13 +24,6 @@
   --tag-vip-19: #db2777;
   --tag-3d: #3b82f6;
   --tag-d-box: #84cc16;
-  --tag-laser-projection: #22d3ee;
-  --tag-dolby-atmos: #6063ea;
-  --tag-recliner: #a16207;
-  --tag-70mm: #64748b;
-  --tag-clubhouse: #eab308;
-  --tag-stars-strollers: #fb7185;
-  --tag-early-access: #d9dde5;
   --tag-fallback: #4b5160;
 }
 
@@ -383,11 +379,12 @@ h1 {
   border-color: var(--muted);
 }
 
-/* A chosen chip fills with its tag's colour (see the .tag-* rules). */
+/* A chosen chip fills with its tag's colour (see the .tag-* rules), or with
+   --tag-chosen where the tag colour is too quiet to read as chosen. */
 .format-chip.active {
-  background: var(--tag, var(--tag-fallback));
-  border-color: var(--tag, var(--tag-fallback));
-  color: var(--tag-ink, #fff);
+  background: var(--tag-chosen, var(--tag, var(--tag-fallback)));
+  border-color: var(--tag-chosen, var(--tag, var(--tag-fallback)));
+  color: var(--tag-chosen-ink, var(--tag-ink, #fff));
 }
 
 /* On a theatre's page the chips are also the colour key for the session
@@ -403,7 +400,7 @@ h1 {
 }
 
 #format-filter .format-chip.active::before {
-  background: var(--tag-ink, #fff);
+  background: var(--tag-chosen-ink, var(--tag-ink, #fff));
 }
 
 .format-clear-btn {
@@ -665,7 +662,19 @@ a.session:hover {
 /* Per-tag colours, shared by filter chips (.active) and session badges.
    --tag-ink is the text colour on them: white unless the colour is light.
    A tag with no rule here gets the neutral fallback colour. */
-.tag-regular { --tag: var(--tag-regular); }
+.tag-regular,
+.tag-laser-projection,
+.tag-dolby-atmos,
+.tag-recliner,
+.tag-70mm,
+.tag-clubhouse,
+.tag-stars-strollers,
+.tag-early-access {
+  --tag: var(--tag-neutral);
+  --tag-ink: var(--tag-neutral-ink);
+  --tag-chosen: var(--tag-neutral-ink);
+  --tag-chosen-ink: var(--tag-ink-dark);
+}
 .tag-imax { --tag: var(--tag-imax); --tag-ink: var(--tag-ink-dark); }
 .tag-ultraavx { --tag: var(--tag-ultraavx); }
 .tag-screenx { --tag: var(--tag-screenx); --tag-ink: var(--tag-ink-dark); }
@@ -674,13 +683,6 @@ a.session:hover {
 .tag-vip-19 { --tag: var(--tag-vip-19); }
 .tag-3d { --tag: var(--tag-3d); --tag-ink: var(--tag-ink-dark); }
 .tag-d-box { --tag: var(--tag-d-box); --tag-ink: var(--tag-ink-dark); }
-.tag-laser-projection { --tag: var(--tag-laser-projection); --tag-ink: var(--tag-ink-dark); }
-.tag-dolby-atmos { --tag: var(--tag-dolby-atmos); }
-.tag-recliner { --tag: var(--tag-recliner); }
-.tag-70mm { --tag: var(--tag-70mm); }
-.tag-clubhouse { --tag: var(--tag-clubhouse); --tag-ink: var(--tag-ink-dark); }
-.tag-stars-strollers { --tag: var(--tag-stars-strollers); --tag-ink: var(--tag-ink-dark); }
-.tag-early-access { --tag: var(--tag-early-access); --tag-ink: var(--tag-ink-dark); }
 
 .seat-popover {
   position: absolute;
