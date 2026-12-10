@@ -430,10 +430,14 @@ internal link and fragment on these pages resolves.
 - Format tags are Cineplex's raw `experienceTypes` strings, used as-is
   rather than mapped to a smaller taxonomy — new tags Cineplex adds show up
   automatically as filterable/badge-able without code changes (falling back
-  to a neutral badge color until a `--tag-*` CSS variable and a `.tag-*`
-  rule are added for them in `style.css`). Text on a tag color is white, or
-  `--tag-ink-dark` on the light ones (set per tag with `--tag-ink`); keep
-  each pairing at least 4.5:1, since the badges are small.
+  to a neutral badge color until a `.tag-*` rule is added for them in
+  `style.css`). Only the premium screens and seats people filter for (IMAX,
+  UltraAVX, ScreenX, 4DX, VIP, D-BOX) and 3D get a colour of their own
+  (`--tag-*`); every other tag joins the shared `--tag-neutral` group, so a
+  session's colour points at what it costs extra, and a chosen neutral filter
+  chip fills with `--tag-chosen` so it still reads as chosen. Text on a tag
+  colour is white, or `--tag-ink-dark` on the light ones (set per tag with
+  `--tag-ink`); keep each pairing at least 4.5:1, since the badges are small.
 - No build step. Don't add bundlers, TypeScript compilation, or frameworks
   unless explicitly asked — the site is meant to stay simple enough to
   deploy by just pushing to `master`. `build-site.mjs` only adds generated
