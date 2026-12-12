@@ -333,7 +333,9 @@ only) builds the About page and the guides from `content/*.json`:
 
 - `about/` — who maintains CineScan (the GitHub handle only, never a name
   or email), where the data comes from, the refresh schedule, limits, how the
-  guides are written, how to report an error. Its schedule sentences repeat
+  guides are written, what the site records and which third parties see a
+  visit (`#privacy`, linked from every page's footer), how to report an
+  error. Its schedule sentences repeat
   `scrape.yml`; a test parses the workflow's crons and fails if they drift.
 - `guides/` — the index.
 - `guides/imax-vs-ultraavx-vs-screenx-vs-4dx/` — what each label promises,
@@ -389,6 +391,18 @@ every three months, whenever a cited format or theatre changes, and
 whenever someone reports an error. A Toronto theatre opening, closing or
 renaming fails `the content files are consistent…` until
 `content/toronto.json` follows `data/theatres.json`.
+
+**Privacy section.** The About page's `#privacy` section is the site's only
+privacy notice. There is no consent banner: Google Analytics and Clarity run
+when a page loads, and the section says so and lists opt-outs. It names
+Google Analytics, Clarity, the Cineplex poster host, the footer's visitor
+counter, GitHub Pages and the two `localStorage` keys, and says only what
+Google's and Microsoft's own pages state (the evidence rules above apply). A
+test fails when `index.html` loads a host the section doesn't name, when the
+Google tag's cookie name changes, when a script saves a new `cinescan:` key,
+or when the template or `pages.yml` stops loading a tool the section
+describes. When you add or remove a tool or a third-party request, edit the
+section and bump `PRIVACY_CHANGED` in `build-guides.mjs`.
 
 **Pitfall.** Every generated page has a `<base>` at the site root, so a bare
 `href="#id"` goes to the home page. In-page links are written as
@@ -575,7 +589,8 @@ internal link and fragment on these pages resolves.
   in `content/`; it builds against the real template and content, checks
   the guides (every link and #fragment resolves, citations are numbered in
   order and every confirmed statement has one, the About page's schedule
-  matches `scrape.yml`, the Toronto content covers exactly the manifest's
+  matches `scrape.yml`, its privacy section names every third party the
+  template loads, the Toronto content covers exactly the manifest's
   Toronto theatres), and runs the pure functions of `movie.js` (showtimes,
   seat-file lookup) and `seatmap.js` in a `node:vm` context (they only define
   functions when the page has no filter element, or until a map is shown, so

@@ -893,7 +893,7 @@ async function main() {
     shared,
     /<!--SITE_FOOTER_NAV-->/,
     () =>
-      `<p class="footer-links"><a href="guides/">Guides</a> &middot; <a href="about/">About</a> &middot; <a href="about/#report-an-error">Report an error</a></p>`,
+      `<p class="footer-links"><a href="guides/">Guides</a> &middot; <a href="about/">About</a> &middot; <a href="about/#privacy">Privacy</a> &middot; <a href="about/#report-an-error">Report an error</a></p>`,
     "<!--SITE_FOOTER_NAV--> placeholder"
   );
 
