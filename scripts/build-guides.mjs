@@ -1,6 +1,6 @@
 // The About page and the guides, built by build-site.mjs at deploy time:
 //
-//   about/                                      who runs CineScan, where the data comes from
+//   about/                                      who runs CineScan, where the data comes from, what it records
 //   guides/                                     index of the guides
 //   guides/imax-vs-ultraavx-vs-screenx-vs-4dx/  how the four formats differ
 //   guides/toronto-premium-screens/             which Toronto theatres have them
@@ -30,6 +30,10 @@ export const GUIDE_PATHS = {
 
 const REPO_URL = "https://github.com/ariesyous/cinescan";
 const AUTHOR = { "@type": "Person", name: "ariesyous", url: "https://github.com/ariesyous" };
+
+// When the About page's privacy section last changed. Bump it with any edit to
+// that section's text.
+const PRIVACY_CHANGED = "2026-12-12";
 
 // ---------------------------------------------------------------------------
 // Content: loading and checking
@@ -920,6 +924,28 @@ export function buildGuidePages(kit, { template, content, theatres, dataBySlug, 
       `        <li><span class="evidence-inline evidence-take">Our take</span> CineScan’s own opinion, labelled as such.</li>`,
       `      </ul>`,
       `      <p>A format tag on a showtime is never treated as proof of a screen size, projector or sound system. Each guide shows when it was last reviewed; treat a date more than a few months old as due for another look.</p>`,
+      `    </section>`,
+      `    <section id="privacy">`,
+      `      <h2>Privacy and analytics</h2>`,
+      `      <p>CineScan has no accounts, sign-in or ads, and it doesn’t ask for your name, email or any other details. It does use two analytics tools to see how the site is used, and a few other services see your visit because pages load something from them. All of them run when a page loads. CineScan doesn’t ask first, so the opt-outs below are how to say no. Last changed <time datetime="${PRIVACY_CHANGED}">${h(longDate(PRIVACY_CHANGED))}</time>.</p>`,
+      `      <h3>What runs when a page loads</h3>`,
+      `      <ul class="facts">`,
+      `        <li><strong>Google Analytics</strong> (googletagmanager.com, google-analytics.com) counts visits and shows which pages are used and roughly where visitors are. It sets the cookies <code>_ga</code> and <code>_ga_0282G63PNY</code> on this site, which Google says last two years by default. Google explains <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">how it uses information from sites that use its services</a>.</li>`,
+      `        <li><strong>Microsoft Clarity</strong> (clarity.ms) records how people use the pages, such as where they click or tap, how far they scroll and how the pointer moves, as session recordings and heatmaps. Microsoft says it always masks what you type into input boxes, such as the theatre search box. It keeps recordings for 30 days, except ones CineScan’s maintainer favourites and a random sample, which it keeps for up to nine months. Clarity sets the cookies <code>_clck</code> and <code>_clsk</code> on this site, and Microsoft may set its own cookies too; <a href="https://learn.microsoft.com/en-us/clarity/setup-and-installation/cookie-list" rel="noopener">Microsoft lists them</a>.</li>`,
+      `        <li><strong>Cineplex</strong> (mediafiles.cineplex.com) supplies the movie posters, so your browser loads them straight from Cineplex’s servers, which see your IP address and browser details. Ticket links also leave CineScan for Cineplex’s own site, which has its own privacy policy.</li>`,
+      `        <li><strong>A visitor counter</strong> in the page footer is an image loaded from visitor-badge.laobi.icu. Loading it sends your IP address and browser details to that service, which CineScan doesn’t control.</li>`,
+      `        <li><strong>GitHub Pages</strong> hosts the site, so GitHub receives every request for a page, as any host would.</li>`,
+      `      </ul>`,
+      `      <h3>What stays on your device</h3>`,
+      `      <p>When you pick a theatre, CineScan remembers it in your browser’s local storage (<code>cinescan:theatre</code>), and on movie pages it remembers the province you opened last (<code>cinescan:province</code>). Both stay in your browser. CineScan doesn’t send them anywhere, and clearing the site’s data removes them.</p>`,
+      `      <h3>Opting out</h3>`,
+      `      <ul class="facts">`,
+      `        <li>Turn on <a href="https://globalprivacycontrol.org/" rel="noopener">Global Privacy Control</a> in your browser or with an extension. Microsoft says Clarity honours it.</li>`,
+      `        <li>Install Google’s <a href="https://tools.google.com/dlpage/gaoptout" rel="noopener">Analytics opt-out browser add-on</a>.</li>`,
+      `        <li>Microsoft’s <a href="https://learn.microsoft.com/en-us/clarity/faq" rel="noopener">Clarity FAQ</a> also points to the Digital Advertising Alliance’s <a href="https://optout.aboutads.info/" rel="noopener">opt-out page</a>, where you choose Microsoft.</li>`,
+      `        <li>Block cookies and trackers in your browser’s settings or with a tracker-blocking extension.</li>`,
+      `      </ul>`,
+      `      <p>Questions about this section? <a href="${REPO_URL}/issues/new" rel="noopener">Open an issue on GitHub</a>. Issues are public, so leave out personal details.</p>`,
       `    </section>`,
       `    <section id="report-an-error">`,
       `      <h2>Report an error</h2>`,

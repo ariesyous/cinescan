@@ -731,7 +731,7 @@ test("builds the About page, the guides index and both guides, with working link
   const missing = read(root, "404.html");
   for (const html of [home, theatre, missing, read(root, "movies/index.html"), read(root, "movies/now-showing/index.html")]) {
     assert.match(html, /<span class="brand-nav"> &middot; <a href="movies\/">Browse movies<\/a> &middot; <a href="guides\/">Guides<\/a><\/span>/);
-    assert.match(html, /<p class="footer-links"><a href="guides\/">Guides<\/a> &middot; <a href="about\/">About<\/a> &middot; <a href="about\/#report-an-error">Report an error<\/a><\/p>/);
+    assert.match(html, /<p class="footer-links"><a href="guides\/">Guides<\/a> &middot; <a href="about\/">About<\/a> &middot; <a href="about\/#privacy">Privacy<\/a> &middot; <a href="about\/#report-an-error">Report an error<\/a><\/p>/);
   }
   assert.match(read(root, "movies/index.html"), /Not sure which format\? <a href="guides\/imax-vs-ultraavx-vs-screenx-vs-4dx\/">Compare IMAX, UltraAVX, ScreenX and 4DX<\/a>/);
 });
@@ -862,7 +862,7 @@ test("the About page says who maintains CineScan, where its data comes from, and
   const root = fixture(t);
   assert.equal(run(root, "out").status, 0);
   const html = read(root, "about/index.html");
-  for (const id of ["what-it-is", "who", "data-source", "refresh", "limits", "how-the-guides-are-written", "report-an-error"]) {
+  for (const id of ["what-it-is", "who", "data-source", "refresh", "limits", "how-the-guides-are-written", "privacy", "report-an-error"]) {
     assert.ok(html.includes(`<section id="${id}">`), id);
   }
   const text = plainText(html);
@@ -874,6 +874,47 @@ test("the About page says who maintains CineScan, where its data comes from, and
   assert.match(text, /A format tag on a showtime is never treated as proof of a screen size, projector or sound system/);
   // Only the GitHub handle: no email address or mail link.
   assert.doesNotMatch(html, /mailto:|[\w.+-]+@[\w-]+\.[\w.]+/);
+});
+
+test("the About page's privacy section matches what the pages load and save", (t) => {
+  const template = readFileSync(path.join(repo, "index.html"), "utf8");
+  const workflow = readFileSync(path.join(repo, ".github/workflows/pages.yml"), "utf8");
+  const root = fixture(t);
+  assert.equal(run(root, "out").status, 0);
+  const section = read(root, "about/index.html").match(/<section id="privacy">[\s\S]*?<\/section>/)?.[0];
+  assert.ok(section, "the About page has no privacy section");
+  const text = plainText(section);
+  assert.match(section, /Last changed <time datetime="\d{4}-\d{2}-\d{2}">[A-Z][a-z]+ \d+, \d{4}<\/time>/);
+
+  // Every host the template loads a script or image from must be named, and the
+  // tools the section describes must still be loaded. pages.yml adds the Clarity
+  // snippet at deploy time, so that one is read from the workflow.
+  const hosts = new Set(
+    [...template.matchAll(/\b(?:src|href)="https:\/\/([^/"]+)/g)].map((match) => match[1]).filter((host) => host !== "cinescan.app")
+  );
+  assert.match(workflow, /clarity\.ms\/tag\//, "pages.yml no longer adds Clarity: update the privacy section");
+  hosts.add("clarity.ms");
+  for (const host of ["www.googletagmanager.com", "visitor-badge.laobi.icu"]) {
+    assert.ok(hosts.has(host), `index.html no longer loads ${host}: update the privacy section`);
+  }
+  for (const host of hosts) {
+    assert.ok(text.includes(host.replace(/^www\./, "")), `a page loads ${host}, but the privacy section doesn't name it`);
+  }
+
+  // The cookie it lists for the Google tag is the one that tag sets.
+  const gaId = template.match(/gtag\/js\?id=G-([A-Z0-9]+)/)?.[1];
+  assert.ok(gaId, "index.html has no Google tag");
+  assert.ok(text.includes(`_ga_${gaId}`), `the privacy section should list the cookie _ga_${gaId}`);
+
+  // Every key the scripts save in the browser.
+  const keys = new Set(
+    ["app.js", "movie.js", "seatmap.js"].flatMap((file) => readFileSync(path.join(repo, file), "utf8").match(/cinescan:[a-z]+/g) ?? [])
+  );
+  assert.ok(keys.size >= 2, "expected the theatre and province keys");
+  for (const key of keys) assert.ok(text.includes(key), `${key} is saved in the browser, but the privacy section doesn't mention it`);
+
+  // Posters come from Cineplex's data rather than the template, so name that host outright.
+  assert.match(text, /mediafiles\.cineplex\.com/);
 });
 
 test("the About page's refresh schedule matches the scrape workflow", (t) => {
