@@ -181,30 +181,6 @@ growing with every scrape.
   already in source history or the research branches, and GitHub decides when
   superseded commits are physically garbage-collected.
 
-## 🌐 Custom domain
-
-GitHub Pages hosts the site and Cloudflare manages DNS for `cinescan.app`. In
-the repository, **Settings → Pages → Custom domain** must be `cinescan.app`,
-with **Enforce HTTPS** on once GitHub has issued its certificate. Both DNS
-records use **DNS only** proxy status:
-
-| Type | Name | Target | TTL |
-| --- | --- | --- | --- |
-| CNAME | `@` | `ariesyous.github.io` | Auto |
-| CNAME | `www` | `ariesyous.github.io` | Auto |
-
-Cloudflare flattens the apex CNAME into GitHub Pages' IP addresses. GitHub
-redirects `www.cinescan.app` and the old GitHub Pages URL to `cinescan.app`,
-preserving paths. DNS targets must exclude the repository's `/cinescan/` path.
-Since the site is published through GitHub Actions, a repository `CNAME` file is
-ignored; the Pages setting controls the domain.
-
-`index.html` and `scripts/build-site.mjs` use `https://cinescan.app/` for
-canonical URLs, social previews, structured data and the sitemap
-([sitemap.xml](https://cinescan.app/sitemap.xml)). The IndexNow key file is
-served at the root as `https://cinescan.app/<key>.txt`. The key is public by
-design; it's the randomly named `.txt` file at the top of the repo.
-
 ## 🤝 Contributing
 
 Working with an AI coding agent, or just want the full picture? [`AGENTS.md`](AGENTS.md)

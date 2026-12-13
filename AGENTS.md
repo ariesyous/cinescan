@@ -59,6 +59,21 @@ There's no shared code between the scraper and the frontend — the JSON file
 shape *is* the contract between them. If you change what the scraper writes,
 check `app.js` for what it expects to read, and vice versa.
 
+## Custom domain
+
+The site is served at `https://cinescan.app/`. Two settings that live outside
+the repo make that work:
+
+- **GitHub**: Settings → Pages → Custom domain is `cinescan.app`, with Enforce
+  HTTPS on. A repository `CNAME` file does nothing, because the site is
+  published through GitHub Actions.
+- **Cloudflare DNS**: `CNAME` records for `@` and `www`, both pointing at
+  `ariesyous.github.io` (no `/cinescan/` path), both **DNS only** (not
+  proxied). Cloudflare flattens the apex record.
+
+GitHub redirects `www.cinescan.app` and the old GitHub Pages URL to
+`cinescan.app`, preserving paths.
+
 ## Snapshot storage
 
 `data/theatres.json` is the only file under `data/` tracked on `master`.
