@@ -183,25 +183,42 @@ function renderMovie(movie, visibleSessions) {
   const el = document.createElement("div");
   el.className = "movie";
 
+  // Movie pages only exist in the deployed build (see PATH_ROUTING).
+  let movieHref = null;
+  if (PATH_ROUTING) {
+    movieHref = new URL(`movies/${movieSlug(movie.title)}/`, document.baseURI);
+    // The movie page reads the same "formats" param, so the formats picked
+    // here narrow it too.
+    if (selectedTags.size) movieHref.searchParams.set("formats", [...selectedTags].join(","));
+  }
+
   const img = document.createElement("img");
   img.src = movie.poster || "";
   img.alt = "";
   img.loading = "lazy";
-  el.appendChild(img);
+  if (movieHref) {
+    // Phone visitors tap the poster expecting the movie (Clarity's top dead
+    // tap). The title is the same link, so this one stays out of the tab
+    // order and away from screen readers.
+    const posterLink = document.createElement("a");
+    posterLink.className = "movie-poster-link";
+    posterLink.href = movieHref;
+    posterLink.tabIndex = -1;
+    posterLink.setAttribute("aria-hidden", "true");
+    posterLink.appendChild(img);
+    el.appendChild(posterLink);
+  } else {
+    el.appendChild(img);
+  }
 
   const info = document.createElement("div");
   info.className = "movie-info";
 
   const title = document.createElement("p");
   title.className = "movie-title";
-  // Movie pages only exist in the deployed build (see PATH_ROUTING).
-  if (PATH_ROUTING) {
+  if (movieHref) {
     const link = document.createElement("a");
-    const href = new URL(`movies/${movieSlug(movie.title)}/`, document.baseURI);
-    // The movie page reads the same "formats" param, so the formats picked
-    // here narrow it too.
-    if (selectedTags.size) href.searchParams.set("formats", [...selectedTags].join(","));
-    link.href = href;
+    link.href = movieHref;
     link.title = "Every theatre showing this movie";
     link.textContent = movie.title;
     title.appendChild(link);
@@ -414,9 +431,11 @@ function keepChipInView(chip) {
 // Marks the chips for the days on screen and, unless a chip was just used,
 // makes the first of them the active one.
 function updateDateBar({ keepActive = false } = {}) {
-  if (dateBarEl.hidden) return;
-  const barBottom = dateBarEl.getBoundingClientRect().bottom;
   const cards = [...calendarEl.querySelectorAll(".day-card")];
+  // No cards: the bar is the page's placeholder, or still showing while
+  // another theatre loads (see loadTheatre).
+  if (dateBarEl.hidden || cards.length === 0) return;
+  const barBottom = dateBarEl.getBoundingClientRect().bottom;
   const onScreen = new Set();
   for (const card of cards) {
     const rect = card.getBoundingClientRect();
@@ -610,21 +629,28 @@ function areaLabel(region, areaKey) {
   return region === "other" ? PROVINCE_NAMES[areaKey] || areaKey : areaKey;
 }
 
+// index.html has the region buttons already, so they're on screen before the
+// theatre list loads. This builds them for a page served without them.
 function renderRegionButtons() {
   regionButtonsEl.innerHTML = "";
   for (const region of REGIONS) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "region-button";
+    btn.dataset.region = region.key;
     btn.textContent = region.label;
-    btn.addEventListener("click", () => {
-      currentRegion = region.key;
-      currentArea = null;
-      renderNav();
-    });
     regionButtonsEl.appendChild(btn);
   }
 }
+
+regionButtonsEl.addEventListener("click", (e) => {
+  const btn = e.target.closest(".region-button[data-region]");
+  // Not before the theatre list loads: there'd be no areas to show.
+  if (!btn || allTheatres.length === 0) return;
+  currentRegion = btn.dataset.region;
+  currentArea = null;
+  renderNav();
+});
 
 function renderBreadcrumb() {
   breadcrumbEl.innerHTML = "";
@@ -1001,14 +1027,39 @@ function setupTheatrePicker(theatres) {
 // dropped instead of replacing that theatre's.
 let loadCount = 0;
 
-async function loadTheatre(theatre, theatres) {
-  const load = ++loadCount;
-  theatreNameEl.textContent = `Showtimes at ${theatre.name}`;
-  calendarEl.innerHTML = '<p class="loading">Loading showtimes&hellip;</p>';
+// What sits between the header and the calendar. While a theatre loads it
+// keeps its place, dimmed and unusable, and the new theatre's replaces it.
+// Emptied instead, everything under it would jump down the screen when the
+// showtimes arrived (a layout shift).
+const loadingEls = [movieFilterEl, formatFilterEl, dateBarEl, updatedEl].filter(Boolean);
+
+function setLoading(on) {
+  for (const el of loadingEls) {
+    el.classList.toggle("is-loading", on);
+    el.inert = on;
+  }
+}
+
+// Empties what loadingEls would show for a theatre whose showtimes are unknown.
+function clearTheatreControls() {
+  currentDays = [];
   formatFilterEl.innerHTML = "";
   if (movieFilterEl) movieFilterEl.hidden = true;
   renderDateBar([]);
   updatedEl.textContent = "";
+}
+
+async function loadTheatre(theatre, theatres) {
+  const load = ++loadCount;
+  theatreNameEl.textContent = `Showtimes at ${theatre.name}`;
+  setLoading(true);
+  // The first load keeps the page as served: build-site.mjs pre-renders the
+  // filters and a now-playing list. A later one holds the calendar's height
+  // until the showtimes come, so the footer doesn't rise and fall back.
+  if (load > 1) {
+    calendarEl.style.minHeight = `${calendarEl.offsetHeight}px`;
+    calendarEl.innerHTML = '<p class="loading">Loading showtimes&hellip;</p>';
+  }
 
   try {
     const res = await fetch(theatre.file, { cache: "no-store" });
@@ -1020,6 +1071,7 @@ async function loadTheatre(theatre, theatres) {
     currentDays = data.days || [];
     currentToday = todayAt(theatre);
 
+    updatedEl.textContent = "";
     if (data.updatedAt) {
       const formatted = new Date(data.updatedAt).toLocaleString("en-US", {
         timeZone: "America/Toronto",
@@ -1041,8 +1093,12 @@ async function loadTheatre(theatre, theatres) {
     renderCalendar();
   } catch (err) {
     if (load !== loadCount) return;
+    // The filters and date bar still belong to the theatre shown before.
+    clearTheatreControls();
     calendarEl.innerHTML = `<p class="error">Couldn't load showtimes: ${err.message}</p>`;
   }
+  setLoading(false);
+  calendarEl.style.minHeight = "";
 }
 
 function parseFormatsParam(params) {
@@ -1122,6 +1178,7 @@ async function main() {
     window.addEventListener("popstate", showTheatreFromLocation);
     showTheatreFromLocation();
   } catch (err) {
+    clearTheatreControls(); // the page's pre-rendered ones, never wired up
     calendarEl.innerHTML = `<p class="error">Couldn't load theatres: ${err.message}</p>`;
   }
 }

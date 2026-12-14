@@ -92,6 +92,11 @@ h1 {
   margin-bottom: 0.5rem;
 }
 
+/* display: flex above would otherwise beat the hidden attribute. */
+.region-buttons[hidden] {
+  display: none;
+}
+
 .region-button {
   font: inherit;
   font-weight: 600;
@@ -448,6 +453,17 @@ html.has-date-bar {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* A row of date chips, so the empty bar build-site.mjs pre-renders is as
+     tall as the full one app.js swaps in. */
+  min-height: calc(2.7rem + 2 * 0.45rem);
+}
+
+/* The filters and date bar while another theatre's showtimes load (see
+   setLoading in app.js). Dimmed only if that takes a moment, so a fast load
+   doesn't flicker. */
+.is-loading {
+  opacity: 0.45;
+  transition: opacity 0.2s 0.3s;
 }
 
 @media (hover: hover) {
@@ -598,6 +614,13 @@ html.has-date-bar {
   border-radius: 6px;
   flex-shrink: 0;
   background: #333;
+}
+
+.movie-poster-link {
+  display: block;
+  flex-shrink: 0;
+  align-self: flex-start;
+  line-height: 0;
 }
 
 .movie-info {
@@ -788,6 +811,13 @@ a.session:hover {
   color: var(--muted);
   padding: 2rem;
   text-align: center;
+}
+
+/* Alone in the calendar (no pre-rendered now-playing list, as on the home
+   page), "Loading" keeps the footer below the fold, so the showtimes don't
+   push it off the screen when they arrive. */
+.calendar > .loading:only-child {
+  min-height: 100vh;
 }
 
 @media (max-width: 480px) {
