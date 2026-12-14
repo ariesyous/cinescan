@@ -107,9 +107,36 @@ test("builds theatre pages, home page and sitemap", (t) => {
 
   // app.js builds the date bar and search combobox inside elements the template provides.
   for (const html of [home, page, bare]) {
-    assert.match(html, /<nav id="date-bar" class="date-bar" aria-label="Jump to a date" hidden><\/nav>/);
+    assert.match(html, /<nav id="date-bar" class="date-bar" aria-label="Jump to a date"( hidden)?>/);
     assert.match(html, /<input\s+id="theatre-search"[^>]*role="combobox"/);
   }
+
+  // What app.js draws above the calendar is there before the showtimes load,
+  // as app.js first draws it, so nothing jumps down the page when they arrive.
+  // Past days count, as in app.js ("Gone Already" makes three days and movies).
+  assert.match(page, /<div id="region-buttons" class="region-buttons" hidden>/);
+  assert.match(page, /<nav id="breadcrumb" class="breadcrumb"><button type="button" class="breadcrumb-link">All Regions<\/button> › <button type="button" class="breadcrumb-link">GTA<\/button> › <span class="breadcrumb-current">Toronto<\/span><\/nav>/);
+  assert.match(page, /<div id="theatre-list" class="theatre-list"><\/div>/); // no other theatre in Toronto
+  assert.match(page, /<p id="updated" class="updated">Last updated Oct 6, 2026, 8:00 PM EDT<\/p>/);
+  assert.match(page, /<div id="movie-filter-bar" class="movie-select">\s*<label for="movie-select">Movie<\/label>\s*<select id="movie-select"><option value="">All movies \(3\)<\/option><\/select>/);
+  const chips = [...page.matchAll(/<button type="button" class="format-chip tag-([a-z0-9-]+)" data-tag="([^"]+)" aria-pressed="false">([^<]+)<\/button>/g)];
+  assert.deepEqual(chips.map((m) => m[3]), ["IMAX", "Regular", "UltraAVX"]);
+  assert.match(page, /aria-label="Filter by format"><button type="button" class="format-clear-btn active" aria-pressed="true">All formats<\/button>/);
+  assert.match(page, /<nav id="date-bar" class="date-bar" aria-label="Jump to a date"><div class="date-bar-track"><\/div><\/nav>/);
+  // The home page keeps its region buttons and shows the default theatre's filters.
+  assert.match(home, /<div id="region-buttons" class="region-buttons"><button type="button" class="region-button" data-region="GTA">GTA<\/button>/);
+  assert.match(home, /<nav id="breadcrumb" class="breadcrumb" hidden><\/nav>/);
+  assert.match(home, /All movies \(3\)/);
+  // Two days, two titles that slug the same and one format: nothing to filter.
+  const petit = read(root, "theatres/petit-ecran/index.html");
+  assert.match(petit, /<span class="breadcrumb-current">Montréal<\/span>/);
+  assert.match(petit, /<div id="movie-filter-bar" class="movie-select" hidden>/);
+  assert.match(petit, /<nav id="date-bar" class="date-bar" aria-label="Jump to a date" hidden><\/nav>/);
+  assert.match(petit, /aria-label="Filter by format"><button type="button" class="format-clear-btn active"/); // Regular and 3D
+  const regina = bare.match(/<nav id="breadcrumb"[^>]*>.*?<\/nav>/)[0];
+  assert.match(regina, /Everywhere Else<\/button> › <span class="breadcrumb-current">Saskatchewan<\/span>/);
+  assert.match(bare, /<p id="updated" class="updated"><\/p>/);
+  assert.match(bare, /<div id="format-filter" class="format-filter" role="group" aria-label="Filter by format"><\/div>/);
 
   for (const copied of ["app.js", "movie.js", "seatmap.js", "style.css", "assets/favicon.svg", "data/big-screen.json"]) {
     assert.ok(existsSync(path.join(root, "out", copied)), copied);

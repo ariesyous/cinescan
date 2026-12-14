@@ -54,6 +54,15 @@ Four pieces, connected only through the JSON files in `data/`:
    `formatTimeLabel`, `normalize` and "Last updated" time format, and
    `seatmap.js` repeats `formatTimeLabel`; `formatRuntime` is in `seatmap.js`
    and `build-site.mjs`.) Titles that slug the same share a movie page.
+   Theatre pages and the home page also arrive with what `app.js` draws
+   above the calendar (`prerenderTheatreApp`: breadcrumb, folded theatre
+   list, "Last updated", movie picker, format chips, a date-bar
+   placeholder), as `app.js` first draws it, so nothing jumps down the
+   screen when the showtimes load (a layout shift Clarity scored "poor").
+   `app.js` swaps in its own; keep the markup in step, along with
+   `REGION_LABELS`/`REGIONS`, `MIN_DAYS_FOR_DATE_BAR` and
+   `DEFAULT_THEATRE_ID`. While another theatre loads, those controls stay
+   in place, dimmed (`setLoading`), rather than being emptied.
 
 There's no shared code between the scraper and the frontend — the JSON file
 shape *is* the contract between them. If you change what the scraper writes,

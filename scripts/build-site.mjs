@@ -431,6 +431,137 @@ function renderNowPlaying(theatre, movies, today) {
   ].join("\n");
 }
 
+// The labels of app.js's REGIONS, by key, and its MIN_DAYS_FOR_DATE_BAR and
+// DEFAULT_THEATRE_ID; keep each pair identical.
+const REGION_LABELS = { GTA: "GTA", Montreal: "Montreal", Vancouver: "Vancouver", other: "Everywhere Else" };
+const MIN_DAYS_FOR_DATE_BAR = 3;
+const DEFAULT_THEATRE_ID = 7402;
+
+// The "Last updated" time app.js shows (movie.js has the same function).
+function updatedLabel(updatedAt) {
+  return new Date(updatedAt).toLocaleString("en-US", {
+    timeZone: "America/Toronto",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}
+
+// The breadcrumb and folded theatre list app.js shows once a theatre is
+// picked (renderBreadcrumb, renderTheatreList), or null when it would show
+// area buttons instead.
+function theatreNav(theatre, theatres) {
+  const regionOf = (t) => t.metro || "other";
+  const areaOf = (t) => (regionOf(t) === "other" ? t.province : t.city);
+  const region = regionOf(theatre);
+  const area = areaOf(theatre);
+  if (!area) return null;
+  const label = escapeHtml(region === "other" ? provinceName(area) : area);
+  const others = theatres.filter((t) => regionOf(t) === region && areaOf(t) === area).length - 1;
+  const toggle =
+    others > 0
+      ? `<button type="button" class="theatre-list-toggle">Other theatres in ${label} (${others}) ▾</button>`
+      : "";
+  return {
+    breadcrumb: `<nav id="breadcrumb" class="breadcrumb"><button type="button" class="breadcrumb-link">All Regions</button> › <button type="button" class="breadcrumb-link">${escapeHtml(REGION_LABELS[region] ?? region)}</button> › <span class="breadcrumb-current">${label}</span></nav>`,
+    list: `<div id="theatre-list" class="theatre-list">${toggle}</div>`,
+  };
+}
+
+// What app.js's filters offer on a theatre's first draw: every format and
+// movie in its data file, and the days with showtimes. Past days count, since
+// app.js shows whatever the file has.
+function theatreFilters(data) {
+  const tags = new Set();
+  const movies = new Set();
+  let days = 0;
+  for (const day of data.days ?? []) {
+    let shown = false;
+    for (const movie of day.movies) {
+      movies.add(movieSlug(movie.title));
+      for (const session of movie.sessions) {
+        shown = true;
+        for (const tag of session.formats) tags.add(tag);
+      }
+    }
+    if (shown) days++;
+  }
+  return { tags: [...tags].sort(), movies: movies.size, days };
+}
+
+// app.js draws the theatre nav, the movie and format filters, the date bar and
+// the "Last updated" line once the theatre list and showtimes arrive. Added
+// then, they pushed the calendar down the screen as it was being read: on a
+// phone's connection, a layout shift Clarity scored "poor". So pages arrive
+// with them as app.js first draws them (same elements, same sizes), and
+// app.js swaps in its own. The date bar is a placeholder of its height. `drill`
+// is false for the home page, which keeps its region buttons.
+function prerenderTheatreApp(html, theatre, theatres, data, { drill = true } = {}) {
+  const nav = drill && theatreNav(theatre, theatres);
+  if (nav) {
+    html = replaceOnce(
+      html,
+      /<div id="region-buttons" class="region-buttons">/,
+      () => `<div id="region-buttons" class="region-buttons" hidden>`,
+      "region buttons"
+    );
+    html = replaceOnce(html, /<nav id="breadcrumb" class="breadcrumb" hidden><\/nav>/, () => nav.breadcrumb, "breadcrumb");
+    html = replaceOnce(html, /<div id="theatre-list" class="theatre-list"><\/div>/, () => nav.list, "theatre list");
+  }
+  if (!data) return html;
+
+  if (data.updatedAt) {
+    html = replaceOnce(
+      html,
+      /<p id="updated" class="updated"><\/p>/,
+      () => `<p id="updated" class="updated">Last updated ${escapeHtml(updatedLabel(data.updatedAt))}</p>`,
+      "updated line"
+    );
+  }
+  const { tags, movies, days } = theatreFilters(data);
+  if (movies > 1) {
+    html = replaceOnce(
+      html,
+      /<div id="movie-filter-bar" class="movie-select" hidden>/,
+      () => `<div id="movie-filter-bar" class="movie-select">`,
+      "movie filter bar"
+    );
+    html = replaceOnce(
+      html,
+      /<select id="movie-select"><\/select>/,
+      () => `<select id="movie-select"><option value="">All movies (${movies})</option></select>`,
+      "movie select"
+    );
+  }
+  if (tags.length > 1) {
+    const chips = [
+      `<button type="button" class="format-clear-btn active" aria-pressed="true">All formats</button>`,
+      ...tags.map(
+        (tag) =>
+          `<button type="button" class="format-chip tag-${tagSlug(tag)}" data-tag="${escapeHtml(tag)}" aria-pressed="false">${escapeHtml(tag)}</button>`
+      ),
+    ];
+    html = replaceOnce(
+      html,
+      /(<div id="format-filter" class="format-filter"[^>]*>)(<\/div>)/,
+      (_, open, close) => open + chips.join("") + close,
+      "format filter"
+    );
+  }
+  if (days >= MIN_DAYS_FOR_DATE_BAR) {
+    html = replaceOnce(
+      html,
+      /<nav id="date-bar" class="date-bar" aria-label="Jump to a date" hidden><\/nav>/,
+      () => `<nav id="date-bar" class="date-bar" aria-label="Jump to a date"><div class="date-bar-track"></div></nav>`,
+      "date bar"
+    );
+  }
+  return html;
+}
+
 function groupByProvince(items, provinceOf) {
   const groups = new Map();
   for (const item of items) {
@@ -469,7 +600,7 @@ function renderDirectory(theatres) {
   ].join("\n");
 }
 
-function theatrePage(template, theatre, data, today) {
+function theatrePage(template, theatre, theatres, data, today) {
   const url = SITE_URL + theatrePath(theatre);
   const place = [theatre.city, provinceName(theatre.province)].filter(Boolean).join(", ");
   const { movies, formats } = summarizeMovies(data, today);
@@ -518,7 +649,7 @@ function theatrePage(template, theatre, data, today) {
       "calendar <main>"
     );
   }
-  return html;
+  return prerenderTheatreApp(html, theatre, theatres, data);
 }
 
 // A filter with this many chips fills several rows of a phone's screen before
@@ -782,14 +913,20 @@ function notFoundPage(template) {
   });
 }
 
-function homePage(template) {
-  return injectSiteHead(template, "./", {
+// The home page shows the default theatre (a returning visitor's own comes in
+// its place, as on any theatre page) under its region buttons.
+function homePage(template, theatres, dataBySlug) {
+  const html = injectSiteHead(template, "./", {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: "CineScan",
     url: SITE_URL,
     description: template.match(/<meta\s+name="description"\s+content="([^"]*)"/)?.[1],
   });
+  const theatre = theatres.find((t) => t.id === DEFAULT_THEATRE_ID) || theatres[0];
+  return theatre
+    ? prerenderTheatreApp(html, theatre, theatres, dataBySlug.get(theatre.slug), { drill: false })
+    : html;
 }
 
 // The URLs only, with no <lastmod>. Search engines use that field only when it
@@ -899,7 +1036,7 @@ async function main() {
 
   const theatreUrls = [];
   for (const theatre of theatres) {
-    await writePage(outDir, theatrePath(theatre), theatrePage(shared, theatre, dataBySlug.get(theatre.slug), today));
+    await writePage(outDir, theatrePath(theatre), theatrePage(shared, theatre, theatres, dataBySlug.get(theatre.slug), today));
     theatreUrls.push(SITE_URL + theatrePath(theatre));
   }
 
@@ -918,7 +1055,7 @@ async function main() {
   for (const page of guidePages) await writePage(outDir, page.path, page.html);
   const guideUrls = guidePages.map((page) => SITE_URL + page.path);
 
-  await writeFile(path.join(outDir, "index.html"), homePage(shared));
+  await writeFile(path.join(outDir, "index.html"), homePage(shared, theatres, dataBySlug));
   await writeFile(path.join(outDir, "404.html"), notFoundPage(shared));
   await writeFile(path.join(outDir, "sitemap.xml"), sitemap([SITE_URL, SITE_URL + "movies/", ...guideUrls, ...movieUrls, ...theatreUrls]));
 
