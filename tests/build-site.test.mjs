@@ -143,6 +143,34 @@ test("builds theatre pages, home page and sitemap", (t) => {
   }
 });
 
+test("redirects the URL a theatre's name gives to its page, and leaves it out of the sitemap", (t) => {
+  const root = fixture(t);
+  const theatre = (id, slug, name) => ({ id, slug, name, city: "Toronto", province: "ON", metro: "GTA", file: `data/${slug}.json` });
+  writeFileSync(path.join(root, "data/theatres.json"), JSON.stringify([
+    theatre(1, "cineplex-cinemas-yongedundas-and-vip", "Cineplex Cinemas Yonge-Dundas and VIP"),
+    theatre(2, "scotiabank-theatre-st-johns", "Scotiabank Theatre St. John's"),
+    theatre(3, "plain-name", "Plain Name"), // its name gives its slug
+    theatre(4, "taken", "Plain Name"), // another theatre's slug
+    theatre(5, "twin-a", "Twin-Name"), // two theatres' names give the same URL
+    theatre(6, "twin-b", "Twin Name"),
+  ]));
+  const result = run(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Built 2 theatre redirects \(cineplex-cinemas-yonge-dundas-and-vip, scotiabank-theatre-st-john-s\)/);
+
+  const page = read(root, "theatres/cineplex-cinemas-yonge-dundas-and-vip/index.html");
+  assert.match(page, new RegExp(`<link rel="canonical" href="${SITE}theatres/cineplex-cinemas-yongedundas-and-vip/" />`));
+  assert.match(page, /<meta http-equiv="refresh" content="0; url=\.\.\/cineplex-cinemas-yongedundas-and-vip\/" \/>/);
+  assert.match(page, /location\.replace\("\.\.\/cineplex-cinemas-yongedundas-and-vip\/" \+ location\.search \+ location\.hash\)/);
+  assert.match(page, /<title>Cineplex Cinemas Yonge-Dundas and VIP Showtimes \| CineScan<\/title>/);
+  assert.doesNotMatch(page, /googletagmanager|clarity/);
+  assert.match(read(root, "theatres/scotiabank-theatre-st-john-s/index.html"), /<a href="\.\.\/scotiabank-theatre-st-johns\/">Scotiabank Theatre St\. John&#39;s<\/a>/);
+  // The real page is still the theatre's, not overwritten by a redirect.
+  assert.match(read(root, "theatres/plain-name/index.html"), /<h1 id="theatre-name">/);
+  assert.ok(!existsSync(path.join(root, "out/theatres/twin-name")));
+  assert.doesNotMatch(read(root, "sitemap.xml"), /yonge-dundas|st-john-s/);
+});
+
 // What IndexNow checks: <key>.txt at the site root, holding the key. The key is
 // public by design, so it's committed at the repo root and copied into the site.
 const KEY = "0123456789abcdef0123456789abcdef";

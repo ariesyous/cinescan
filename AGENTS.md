@@ -36,7 +36,11 @@ Four pieces, connected only through the JSON files in `data/`:
    crawlable), a `movies/` index (now playing / coming soon), both with a
    `movie.js` format filter, an About page, a `guides/` index and two sourced
    guides (see "Guides and sources"), a footer directory of every
-   theatre, `404.html`, `sitemap.xml` (URLs only, no `lastmod`) and
+   theatre, redirects to a theatre's page from the slug its name gives
+   where Cineplex's differs (`theatres/cineplex-cinemas-yonge-dundas-and-vip/`
+   → `…-yongedundas-and-vip/`; `nameSlug`, an instant meta refresh plus a
+   canonical link, since Pages can't send a 301; only ever add to the rule,
+   since changing it breaks saved links), `404.html`, `sitemap.xml` (URLs only, no `lastmod`) and
    `robots.txt`, and copies the IndexNow key file from the repo root (both
    under "Sitemap and IndexNow"). Only dates from today
    (Toronto) onward count. It rewrites `index.html` via the

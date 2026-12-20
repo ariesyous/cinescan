@@ -22,6 +22,9 @@
 //   pages with ?formats=, and their facts each name a source.
 // - A crawlable directory of every theatre in each page's footer, since the
 //   region picker is built from buttons rather than links.
+// - A redirect to each theatre page from the URL its name gives, where that
+//   isn't its slug (theatres/cineplex-cinemas-yonge-dundas-and-vip/ for
+//   .../yongedundas-and-vip/); see nameSlug.
 // - sitemap.xml listing every page and a root robots.txt advertising it.
 // - The IndexNow key file, if the repo root has one (see KEY_FILE below).
 //
@@ -191,6 +194,61 @@ function provinceName(code) {
 
 function theatrePath(theatre) {
   return `theatres/${theatre.slug}/`;
+}
+
+// A theatre's slug as someone would write it from the name: accents dropped
+// and every run of other characters a hyphen. The real slugs come from
+// Cineplex's own theatre URLs, which drop some punctuation instead
+// ("Yonge-Dundas" is "yongedundas", "St. John's" is "st-johns"), so a URL
+// written from the name, by a person or an assistant, used to 404. Changing
+// this changes the redirects below, and a URL that someone has saved stops
+// working, so only ever add to it.
+function nameSlug(name) {
+  return name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// theatres/<nameSlug>/ for each theatre whose name doesn't give its slug,
+// unless that's another theatre's slug or two theatres' names give it.
+function theatreAliases(theatres) {
+  const slugs = new Set(theatres.map((t) => t.slug));
+  const claims = new Map();
+  for (const theatre of theatres) {
+    const alias = nameSlug(theatre.name);
+    if (!alias || slugs.has(alias)) continue;
+    claims.set(alias, claims.has(alias) ? null : theatre);
+  }
+  return [...claims].filter(([, theatre]) => theatre).map(([alias, theatre]) => ({ alias, theatre }));
+}
+
+// GitHub Pages can't send a 301, so an alias gets a page that redirects at
+// once: Google and Bing take a meta refresh with no delay as a permanent
+// redirect, and the canonical link names the page to index. The script keeps
+// a ?movie=/?formats= query and #fragment, which the meta refresh would drop.
+// No analytics here, so a redirected visit counts once, on the theatre page.
+function redirectPage(theatre) {
+  const target = `../${theatre.slug}/`;
+  const name = escapeHtml(theatre.name);
+  return [
+    `<!doctype html>`,
+    `<html lang="en">`,
+    `<head>`,
+    `  <meta charset="utf-8" />`,
+    `  <title>${name} Showtimes | CineScan</title>`,
+    `  <link rel="canonical" href="${SITE_URL}${theatrePath(theatre)}" />`,
+    `  <meta http-equiv="refresh" content="0; url=${target}" />`,
+    `  <script>location.replace("${target}" + location.search + location.hash);</script>`,
+    `</head>`,
+    `<body>`,
+    `  <p>This page has moved to <a href="${target}">${name}</a>.</p>`,
+    `</body>`,
+    `</html>`,
+    ``,
+  ].join("\n");
 }
 
 // Same as movieSlug in app.js, which links calendar titles to these pages;
@@ -1039,6 +1097,11 @@ async function main() {
     await writePage(outDir, theatrePath(theatre), theatrePage(shared, theatre, theatres, dataBySlug.get(theatre.slug), today));
     theatreUrls.push(SITE_URL + theatrePath(theatre));
   }
+  // Not in the sitemap, which lists only the pages to index.
+  const aliases = theatreAliases(theatres);
+  for (const { alias, theatre } of aliases) {
+    await writePage(outDir, `theatres/${alias}/`, redirectPage(theatre));
+  }
 
   const movieUrls = [];
   for (const movie of movies.values()) {
@@ -1071,6 +1134,7 @@ async function main() {
       (missing ? ` (${missing} theatres without data files)` : "")
   );
   console.log(`Built ${guidePages.length} guide and About pages`);
+  console.log(`Built ${aliases.length} theatre redirects (${aliases.map((a) => a.alias).join(", ") || "none"})`);
 }
 
 main().catch((err) => {
