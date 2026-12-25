@@ -83,7 +83,8 @@ fetch-theatres.mjs ──▶ data/theatres.json ──▶ scrape.mjs ──▶ d
    `gh workflow run scrape.yml`.
 4. **Frontend.** `index.html`, `style.css` and `app.js` fetch the manifest and
    the chosen theatre's file and render everything client-side. `movie.js` and
-   `seatmap.js` power the movie pages and seat previews.
+   `seatmap.js` power the movie pages and seat previews, and
+   `notfound.js` suggests close matches on the 404 page.
 
 ### Deployment
 
@@ -132,7 +133,7 @@ node --env-file=.env scripts/scrape.mjs                     # all three windows 
 ### Tests
 
 ```sh
-node --test tests/build-site.test.mjs      # generated pages, guides, movie.js, seatmap.js
+node --test tests/build-site.test.mjs      # generated pages, guides, movie.js, seatmap.js, notfound.js
 node --test tests/data-snapshot.test.mjs   # snapshot storage (no Cineplex contact)
 node --test tests/indexnow.test.mjs        # IndexNow notifications
 ```

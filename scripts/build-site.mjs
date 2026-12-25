@@ -42,7 +42,7 @@ import path from "node:path";
 import { buildGuidePages, loadContent } from "./build-guides.mjs";
 
 const SITE_URL = "https://cinescan.app/";
-const COPY = ["app.js", "movie.js", "seatmap.js", "style.css", "assets", "data"];
+const COPY = ["app.js", "movie.js", "seatmap.js", "notfound.js", "style.css", "assets", "data"];
 
 // The IndexNow key file: <key>.txt holding just the key, which IndexNow
 // engines fetch from the site root to check that we own the site. The key is
@@ -212,34 +212,79 @@ function nameSlug(name) {
     .replace(/^-+|-+$/g, "");
 }
 
-// theatres/<nameSlug>/ for each theatre whose name doesn't give its slug,
-// unless that's another theatre's slug or two theatres' names give it.
-function theatreAliases(theatres) {
-  const slugs = new Set(theatres.map((t) => t.slug));
-  const claims = new Map();
-  for (const theatre of theatres) {
-    const alias = nameSlug(theatre.name);
-    if (!alias || slugs.has(alias)) continue;
-    claims.set(alias, claims.has(alias) ? null : theatre);
+// Slugs for a theatre as people (and assistants) half-remember its name, all
+// seen among the site's 404s: without "and VIP", the age limit or the
+// entertainment centre, without the trailing "Cinemas", and with a Cineplex
+// theatre's old brand swapped for "Cineplex Cinemas" or just "Cineplex"
+// ("Cineplex Odeon Eglinton Town Centre Cinemas" is asked for as
+// "cineplex-cinemas-eglinton-town-centre"). As with nameSlug, only ever add.
+function nearMissSlugs(theatre, theatres) {
+  const bare = nameSlug(theatre.name)
+    .replace(/-age-restricted-\d+$/, "")
+    .replace(/-and-xscape-entertainment-centre$/, "");
+  const core = bare.replace(/(-and|-et)?-vip$/, "");
+  const forms = new Set([core, core.replace(/^(silvercity-.+|cineplex-odeon-.+)-cinemas$/, "$1")]);
+
+  const place = core.match(/^cineplex-(?:cinemas|odeon|vip-cinemas)-(.+?)(?:-cinemas)?$/)?.[1];
+  // "Cineplex Victoria" could be any of the city's theatres, not just the one
+  // named after it.
+  const cityHasOthers = theatres.some((t) => t !== theatre && nameSlug(t.city || "") === place);
+  if (place && !cityHasOthers) {
+    forms.add(`cineplex-cinemas-${place}`);
+    forms.add(`cineplex-${place}`);
   }
-  return [...claims].filter(([, theatre]) => theatre).map(([alias, theatre]) => ({ alias, theatre }));
+
+  const hasVip = /(^|-)vip(-|$)/.test(bare);
+  const vipForms = hasVip ? [...forms].flatMap((form) => [`${form}-and-vip`, `${form}-vip`]) : [];
+  return [bare, ...forms, ...vipForms];
+}
+
+// Addresses to redirect to each theatre's page: theatres/<nameSlug>/ where the
+// name doesn't give the theatre's slug, and its near misses. None that's
+// another theatre's slug, or that two theatres could claim; and a near miss
+// never takes a name that's exactly another theatre's.
+function theatreAliases(theatres) {
+  const taken = new Set(theatres.map((t) => t.slug));
+  const aliases = [];
+  for (const slugsOf of [(t) => [nameSlug(t.name)], (t) => nearMissSlugs(t, theatres)]) {
+    const claims = new Map();
+    for (const theatre of theatres) {
+      for (const alias of new Set(slugsOf(theatre))) {
+        if (!alias || taken.has(alias)) continue;
+        claims.set(alias, claims.has(alias) ? null : theatre);
+      }
+    }
+    for (const [alias, theatre] of claims) {
+      taken.add(alias);
+      if (theatre) aliases.push({ alias, theatre });
+    }
+  }
+  return aliases;
+}
+
+// Titles say a film is subtitled as "w/e.s.t." or "w.e.s.t.", which slugs to
+// "w-e-s-t" and gets written back as "west".
+function movieAliases(movies) {
+  return [...movies.values()]
+    .map((movie) => ({ alias: movie.slug.replace(/-w-e-s-t(?=-|$)/, "-west"), movie }))
+    .filter(({ alias }) => !movies.has(alias));
 }
 
 // GitHub Pages can't send a 301, so an alias gets a page that redirects at
 // once: Google and Bing take a meta refresh with no delay as a permanent
 // redirect, and the canonical link names the page to index. The script keeps
 // a ?movie=/?formats= query and #fragment, which the meta refresh would drop.
-// No analytics here, so a redirected visit counts once, on the theatre page.
-function redirectPage(theatre) {
-  const target = `../${theatre.slug}/`;
-  const name = escapeHtml(theatre.name);
+// No analytics here, so a redirected visit counts once, on the page it's for.
+function redirectPage({ slug, name: plainName, path: pagePath, title }) {
+  const target = `../${slug}/`;
+  const name = escapeHtml(plainName);
   return [
     `<!doctype html>`,
     `<html lang="en">`,
     `<head>`,
     `  <meta charset="utf-8" />`,
-    `  <title>${name} Showtimes | CineScan</title>`,
-    `  <link rel="canonical" href="${SITE_URL}${theatrePath(theatre)}" />`,
+    `  <title>${escapeHtml(title)}</title>`,
+    `  <link rel="canonical" href="${SITE_URL}${pagePath}" />`,
     `  <meta http-equiv="refresh" content="0; url=${target}" />`,
     `  <script>location.replace("${target}" + location.search + location.hash);</script>`,
     `</head>`,
@@ -658,6 +703,46 @@ function renderDirectory(theatres) {
   ].join("\n");
 }
 
+// Every theatre by province, for the theatres/ address people try and links
+// from the 404 page. The same list as the footer's, laid out to be read.
+function theatresIndexPage(template, theatres) {
+  const url = SITE_URL + "theatres/";
+  const groups = groupByProvince(theatres, (t) => t.province).map(([province, list]) => [
+    province,
+    list.sort((a, b) => (a.city || "").localeCompare(b.city || "") || a.name.localeCompare(b.name)),
+  ]);
+  const sections = groups.flatMap(([province, list]) => [
+    `    <section>`,
+    `      <h2>${escapeHtml(provinceName(province))}</h2>`,
+    `      <ul>`,
+    ...list.map((t) => {
+      const city = t.city ? ` <span class="theatre-index-city">${escapeHtml(t.city)}</span>` : "";
+      return `        <li><a href="${theatrePath(t)}">${escapeHtml(t.name)}</a>${city}</li>`;
+    }),
+    `      </ul>`,
+    `    </section>`,
+  ]);
+  return staticPage(template, {
+    title: "All Cineplex Theatres in Canada | CineScan",
+    description: `Showtimes at all ${theatres.length} Cineplex theatres in Canada, listed by province and city. Filter by format and preview seat availability.`,
+    url,
+    baseHref: "../",
+    structuredData: {
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: "Cineplex theatres in Canada",
+      url,
+      itemListElement: groups
+        .flatMap(([, list]) => list)
+        .map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.name, url: SITE_URL + theatrePath(t) })),
+    },
+    heading: "Cineplex theatres in Canada",
+    intro: `    <p class="refresh-note">Pick a theatre to see its showtimes, formats and seats, or <a href="movies/">start from a movie</a>.</p>`,
+    main: [`<main class="theatre-index">`, ...sections, `  </main>`].join("\n"),
+    scripts: [],
+  });
+}
+
 function theatrePage(template, theatre, theatres, data, today) {
   const url = SITE_URL + theatrePath(theatre);
   const place = [theatre.city, provinceName(theatre.province)].filter(Boolean).join(", ");
@@ -953,8 +1038,13 @@ function moviesIndexPage(template, movies, today) {
 
 // GitHub Pages serves this for any missing path, e.g. a movie whose run
 // ended since someone shared or bookmarked its page. It can be served at
-// any depth, so its <base> is the site's absolute path.
-function notFoundPage(template) {
+// any depth, so its <base> is the site's absolute path. It carries the names
+// of the theatres and movies, which notfound.js compares with the address.
+function notFoundPage(template, theatres, movies) {
+  const pages = JSON.stringify({
+    theatres: theatres.map((t) => [t.slug, t.name, t.city || ""]),
+    movies: [...movies.values()].map((m) => [m.slug, m.title]),
+  }).replace(/</g, "\\u003c");
   return staticPage(template, {
     title: "Page not found | CineScan",
     description: "This page doesn't exist, or the movie has finished its run.",
@@ -965,9 +1055,15 @@ function notFoundPage(template) {
     intro: `    <p class="refresh-note">This page doesn't exist, or the movie has finished its run.</p>`,
     main: [
       `<main class="movie-page not-found">`,
-      `    <p><a href="movies/">Browse movies now playing</a> or <a href="./">pick a theatre</a>.</p>`,
+      `    <section id="not-found-suggestions" class="not-found-suggestions" hidden>`,
+      `      <h2>Were you looking for this?</h2>`,
+      `      <ul></ul>`,
+      `    </section>`,
+      `    <p><a href="movies/">Browse movies now playing</a> or <a href="theatres/">pick a theatre</a>.</p>`,
+      `    <script type="application/json" id="not-found-pages">${pages}</script>`,
       `  </main>`,
     ].join("\n"),
+    scripts: ["notfound.js"],
   });
 }
 
@@ -1088,7 +1184,7 @@ async function main() {
     shared,
     /<!--SITE_FOOTER_NAV-->/,
     () =>
-      `<p class="footer-links"><a href="guides/">Guides</a> &middot; <a href="about/">About</a> &middot; <a href="about/#privacy">Privacy</a> &middot; <a href="about/#report-an-error">Report an error</a></p>`,
+      `<p class="footer-links"><a href="theatres/">Theatres</a> &middot; <a href="guides/">Guides</a> &middot; <a href="about/">About</a> &middot; <a href="about/#privacy">Privacy</a> &middot; <a href="about/#report-an-error">Report an error</a></p>`,
     "<!--SITE_FOOTER_NAV--> placeholder"
   );
 
@@ -1100,14 +1196,29 @@ async function main() {
   // Not in the sitemap, which lists only the pages to index.
   const aliases = theatreAliases(theatres);
   for (const { alias, theatre } of aliases) {
-    await writePage(outDir, `theatres/${alias}/`, redirectPage(theatre));
+    const { slug, name } = theatre;
+    await writePage(
+      outDir,
+      `theatres/${alias}/`,
+      redirectPage({ slug, name, path: theatrePath(theatre), title: `${name} Showtimes | CineScan` })
+    );
   }
+  await writePage(outDir, "theatres/", theatresIndexPage(shared, theatres));
 
   const movieUrls = [];
   for (const movie of movies.values()) {
     await writePage(outDir, moviePath(movie.slug), moviePage(shared, movie));
     await writeFile(path.join(outDir, showtimesPath(movie.slug)), JSON.stringify(movieShowtimes(movie)));
     movieUrls.push(SITE_URL + moviePath(movie.slug));
+  }
+  const redirectedMovies = movieAliases(movies);
+  for (const { alias, movie } of redirectedMovies) {
+    const { slug, title } = movie;
+    await writePage(
+      outDir,
+      moviePath(alias),
+      redirectPage({ slug, name: title, path: moviePath(slug), title: `${title} | CineScan` })
+    );
   }
   await writePage(outDir, "movies/", moviesIndexPage(shared, movies, today));
 
@@ -1119,8 +1230,8 @@ async function main() {
   const guideUrls = guidePages.map((page) => SITE_URL + page.path);
 
   await writeFile(path.join(outDir, "index.html"), homePage(shared, theatres, dataBySlug));
-  await writeFile(path.join(outDir, "404.html"), notFoundPage(shared));
-  await writeFile(path.join(outDir, "sitemap.xml"), sitemap([SITE_URL, SITE_URL + "movies/", ...guideUrls, ...movieUrls, ...theatreUrls]));
+  await writeFile(path.join(outDir, "404.html"), notFoundPage(shared, theatres, movies));
+  await writeFile(path.join(outDir, "sitemap.xml"), sitemap([SITE_URL, SITE_URL + "movies/", SITE_URL + "theatres/", ...guideUrls, ...movieUrls, ...theatreUrls]));
 
   await writeFile(
     path.join(outDir, "robots.txt"),
@@ -1134,7 +1245,7 @@ async function main() {
       (missing ? ` (${missing} theatres without data files)` : "")
   );
   console.log(`Built ${guidePages.length} guide and About pages`);
-  console.log(`Built ${aliases.length} theatre redirects (${aliases.map((a) => a.alias).join(", ") || "none"})`);
+  console.log(`Built ${aliases.length} theatre and ${redirectedMovies.length} movie redirects`);
 }
 
 main().catch((err) => {

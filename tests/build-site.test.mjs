@@ -25,7 +25,7 @@ const read = (root, file) => readFileSync(path.join(root, "out", file), "utf8");
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), "cinescan-site-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const entry of ["index.html", "app.js", "movie.js", "seatmap.js", "style.css", "assets", "content"]) {
+  for (const entry of ["index.html", "app.js", "movie.js", "seatmap.js", "notfound.js", "style.css", "assets", "content"]) {
     cpSync(path.join(repo, entry), path.join(root, entry), { recursive: true });
   }
   mkdirSync(path.join(root, "data"));
@@ -92,9 +92,9 @@ test("builds theatre pages, home page and sitemap", (t) => {
   // content changed, which nothing records; the scrape time (the two data files
   // above have different ones) only says that a scrape ran.
   const sitemap = read(root, "sitemap.xml");
-  assert.equal(sitemap.match(/<url>/g).length, 7 + 4); // + the About page, guides index and two guides
+  assert.equal(sitemap.match(/<url>/g).length, 8 + 4); // + the About page, guides index and two guides
   assert.doesNotMatch(sitemap, /lastmod|2026-10-0/);
-  for (const url of ["", "movies/", "movies/now-showing/", "movies/advance-sale/", "theatres/big-screen/", "theatres/no-data/", "theatres/petit-ecran/"]) {
+  for (const url of ["", "movies/", "theatres/", "movies/now-showing/", "movies/advance-sale/", "theatres/big-screen/", "theatres/no-data/", "theatres/petit-ecran/"]) {
     assert.ok(sitemap.includes(`  <url><loc>${SITE}${url}</loc></url>\n`), url);
   }
   assert.doesNotMatch(sitemap, /gone-already/);
@@ -138,7 +138,7 @@ test("builds theatre pages, home page and sitemap", (t) => {
   assert.match(bare, /<p id="updated" class="updated"><\/p>/);
   assert.match(bare, /<div id="format-filter" class="format-filter" role="group" aria-label="Filter by format"><\/div>/);
 
-  for (const copied of ["app.js", "movie.js", "seatmap.js", "style.css", "assets/favicon.svg", "data/big-screen.json"]) {
+  for (const copied of ["app.js", "movie.js", "seatmap.js", "notfound.js", "style.css", "assets/favicon.svg", "data/big-screen.json"]) {
     assert.ok(existsSync(path.join(root, "out", copied)), copied);
   }
 });
@@ -156,7 +156,7 @@ test("redirects the URL a theatre's name gives to its page, and leaves it out of
   ]));
   const result = run(root, "out");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Built 2 theatre redirects \(cineplex-cinemas-yonge-dundas-and-vip, scotiabank-theatre-st-john-s\)/);
+  assert.match(result.stdout, /Built 7 theatre and 0 movie redirects/);
 
   const page = read(root, "theatres/cineplex-cinemas-yonge-dundas-and-vip/index.html");
   assert.match(page, new RegExp(`<link rel="canonical" href="${SITE}theatres/cineplex-cinemas-yongedundas-and-vip/" />`));
@@ -169,6 +169,129 @@ test("redirects the URL a theatre's name gives to its page, and leaves it out of
   assert.match(read(root, "theatres/plain-name/index.html"), /<h1 id="theatre-name">/);
   assert.ok(!existsSync(path.join(root, "out/theatres/twin-name")));
   assert.doesNotMatch(read(root, "sitemap.xml"), /yonge-dundas|st-john-s/);
+});
+
+test("redirects half-remembered theatre names, but only where they can mean one theatre", (t) => {
+  const root = fixture(t);
+  const theatre = (id, slug, name, city) => ({ id, slug, name, city, province: "ON", metro: null, file: `data/${slug}.json` });
+  writeFileSync(path.join(root, "data/theatres.json"), JSON.stringify([
+    theatre(1, "cineplex-odeon-eglinton-town-centre-cinemas", "Cineplex Odeon Eglinton Town Centre Cinemas", "Toronto"),
+    theatre(2, "cineplex-vip-cinemas-don-mills-age-restricted-19", "Cineplex VIP Cinemas Don Mills (age restricted 19+)", "Toronto"),
+    theatre(3, "silvercity-burlington-cinemas", "SilverCity Burlington Cinemas", "Burlington"),
+    theatre(4, "cineplex-odeon-victoria-cinemas", "Cineplex Odeon Victoria Cinemas", "Victoria"),
+    theatre(5, "silvercity-victoria-cinemas", "SilverCity Victoria Cinemas", "Victoria"),
+    theatre(6, "cineplex-cinemas-winston-churchill-vip", "Cineplex Cinemas Winston Churchill & VIP", "Oakville"),
+    // A near miss for one theatre that's exactly another's name.
+    theatre(7, "park-and-vip", "Cineplex Cinemas Park and VIP", "Hull"),
+    theatre(8, "other-park", "Cineplex Park", "Hull"),
+  ]));
+  const result = run(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  const target = (alias) => {
+    const file = path.join(root, "out/theatres", alias, "index.html");
+    return existsSync(file) ? readFileSync(file, "utf8").match(/content="0; url=\.\.\/([^"]+)\/"/)?.[1] : undefined;
+  };
+  assert.equal(target("cineplex-cinemas-eglinton-town-centre"), "cineplex-odeon-eglinton-town-centre-cinemas");
+  assert.equal(target("cineplex-vip-cinemas-don-mills"), "cineplex-vip-cinemas-don-mills-age-restricted-19");
+  assert.equal(target("cineplex-cinemas-don-mills-and-vip"), "cineplex-vip-cinemas-don-mills-age-restricted-19");
+  assert.equal(target("silvercity-burlington"), "silvercity-burlington-cinemas");
+  assert.equal(target("cineplex-cinemas-winston-churchill"), "cineplex-cinemas-winston-churchill-vip");
+  assert.equal(target("cineplex-cinemas-winston-churchill-and-vip"), "cineplex-cinemas-winston-churchill-vip");
+  assert.equal(target("cineplex-park"), "other-park");
+  // Its own brand is plain enough, but "Cineplex Victoria" could be either of the city's.
+  assert.equal(target("cineplex-odeon-victoria"), "cineplex-odeon-victoria-cinemas");
+  assert.equal(target("cineplex-cinemas-victoria"), undefined);
+  assert.equal(target("cineplex-victoria"), undefined);
+  // No VIP form for a theatre that has none.
+  assert.equal(target("cineplex-cinemas-eglinton-town-centre-and-vip"), undefined);
+});
+
+test("redirects a subtitled movie's address written with \"west\"", (t) => {
+  const root = fixture(t);
+  writeFileSync(path.join(root, "data/big-screen.json"), JSON.stringify({
+    updatedAt: "2026-10-07T00:00:00.000Z",
+    days: [{ date: today, movies: [{ title: "KING (Hindi w/e.s.t.)", sessions: [{ time: "19:00", formats: ["Regular"] }] }] }],
+  }));
+  const result = run(root, "out");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Built \d+ theatre and 1 movie redirects/);
+  const page = read(root, "movies/king-hindi-west/index.html");
+  assert.match(page, /<meta http-equiv="refresh" content="0; url=\.\.\/king-hindi-w-e-s-t\/" \/>/);
+  assert.match(page, new RegExp(`<link rel="canonical" href="${SITE}movies/king-hindi-w-e-s-t/" />`));
+  assert.doesNotMatch(read(root, "sitemap.xml"), /hindi-west/);
+});
+
+test("builds a page of every theatre, and a 404 page that carries their names", (t) => {
+  const root = fixture(t);
+  assert.equal(run(root, "out").status, 0);
+
+  const index = read(root, "theatres/index.html");
+  assert.match(index, /<base href="\.\.\/" \/>/);
+  assert.match(index, new RegExp(`<link rel="canonical" href="${SITE}theatres/" />`));
+  const main = index.match(/<main class="theatre-index">[\s\S]*?<\/main>/)[0];
+  assert.deepEqual([...main.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]), ["Ontario", "Quebec", "Saskatchewan"]);
+  assert.match(main, /<a href="theatres\/big-screen\/">Big Screen &amp; VIP<\/a> <span class="theatre-index-city">Toronto<\/span>/);
+  checkLinks(root, index, "theatres/");
+
+  const notFound = read(root, "404.html");
+  assert.match(notFound, /<section id="not-found-suggestions" class="not-found-suggestions" hidden>/);
+  const pages = notFound.match(/<script type="application\/json" id="not-found-pages">([\s\S]*?)<\/script>/)[1];
+  assert.doesNotMatch(pages, /</); // a title can't close the element early
+  assert.deepEqual(JSON.parse(pages), {
+    theatres: [["big-screen", "Big Screen & VIP", "Toronto"], ["no-data", "No Data Cinema", "Regina"], ["petit-ecran", "Petit Écran", "Montréal"]],
+    movies: [["now-showing", "Now Showing"], ["advance-sale", "Advance <Sale>"]],
+  });
+});
+
+// notfound.js is a browser script that does nothing without a document.
+function loadNotFoundScript() {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(readFileSync(path.join(repo, "notfound.js"), "utf8"), context);
+  return context;
+}
+
+test("notfound.js tidies an address that's only written wrongly, and never loops", () => {
+  const { tidiedPath } = loadNotFoundScript();
+  const cases = {
+    "/theatre/cineplex-cinemas-vaughan": "theatres/cineplex-cinemas-vaughan/",
+    "/theatres/Cin%C3%A9ma-Laval/": "theatres/cinema-laval/",
+    "/movies/theatres/some-place/": "theatres/some-place/",
+    "/theatres/theatres/some-place/": "theatres/some-place/",
+    "/movie/dune/": "movies/dune/",
+    "/theatre/": "theatres/",
+    "/theatres/100%/": "theatres/100/",
+  };
+  for (const [from, to] of Object.entries(cases)) {
+    assert.equal(tidiedPath(from), to, from);
+    assert.equal(tidiedPath(`/${to}`), null, `${to} again`);
+  }
+  // Already as tidy as they get, or nothing to do with either section.
+  for (const path of ["/theatres/gone/", "/theatres/gone", "/movies/gone/", "/llms.txt", "/"]) {
+    assert.equal(tidiedPath(path), null, path);
+  }
+});
+
+test("notfound.js suggests the theatres an address could have meant, and none when it's no one's", () => {
+  const { closest } = loadNotFoundScript();
+  const theatres = JSON.parse(readFileSync(path.join(repo, "data/theatres.json"), "utf8")).map((t) => [t.slug, t.name, t.city]);
+  // Copied out: the result is another realm's array, which deepEqual won't compare.
+  const suggest = (slug) => [...closest(slug, theatres)].map(([found]) => found);
+
+  // Addresses visitors have arrived with.
+  assert.deepEqual(suggest("colossus-vaughan-cinemas"), ["cineplex-cinemas-vaughan"]);
+  assert.deepEqual(suggest("cineplex-square-one"), ["cineplex-cinemas-mississauga-square-one"]);
+  assert.deepEqual(suggest("silvercity-yonge-eglinton"), ["cineplex-cinemas-yongeeglinton-and-vip"]);
+  assert.deepEqual(suggest("cineplex-scotiabank-theatre-toronto"), ["scotiabank-theatre-toronto"]);
+  assert.equal(suggest("cineplex-cinemas-eglinton-town-centre-and-vip")[0], "cineplex-odeon-eglinton-town-centre-cinemas");
+  // The one named after the city first, then the city's others.
+  const mississauga = suggest("cineplex-cinemas-mississauga");
+  assert.equal(mississauga[0], "cineplex-cinemas-mississauga-square-one");
+  assert.ok(mississauga.includes("cineplex-cinemas-courtney-park"));
+  // Not a Cineplex theatre's name, or too common a one to go by.
+  for (const slug of ["cineplex-odeon-whitby-cinemas", "garden-city-cinemas", "cineplex-cinemas", ""]) {
+    assert.deepEqual(suggest(slug), [], slug);
+  }
 });
 
 // What IndexNow checks: <key>.txt at the site root, holding the key. The key is
@@ -533,7 +656,8 @@ test("movie pages and the theatre page load seatmap.js before the script that us
   assert.deepEqual(scripts(read(root, "movies/now-showing/index.html")), ["seatmap.js", "movie.js"]);
   // No times to hover on these.
   assert.deepEqual(scripts(read(root, "movies/index.html")), ["movie.js"]);
-  assert.deepEqual(scripts(read(root, "404.html")), ["movie.js"]);
+  assert.deepEqual(scripts(read(root, "404.html")), ["notfound.js"]);
+  assert.deepEqual(scripts(read(root, "theatres/index.html")), []);
 });
 
 // seatmap.js is a browser script too, but it touches nothing on the page until
@@ -564,6 +688,66 @@ test("seatmap.js works out when a film ends and how each seat looks", () => {
   assert.equal(seatClass("O", "D"), "seat seat-occupied");
   assert.equal(seatClass("?", "S"), "seat seat-none");
   assert.equal(seatClass(".", "."), "seat seat-none");
+});
+
+// Just enough of a page for a map to be shown in.
+function fakePage({ hover }) {
+  const element = (tag) => {
+    const listeners = {};
+    const attributes = {};
+    return {
+      tag, children: [], style: {}, hidden: false, isConnected: true,
+      classList: { add() {} },
+      setAttribute: (name, value) => (attributes[name] = value),
+      getAttribute: (name) => attributes[name],
+      appendChild(child) { this.children.push(child); return child; },
+      replaceChildren(...children) { this.children = children; },
+      contains: () => false,
+      getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 0, width: 0, height: 0 }),
+      addEventListener: (type, fn) => (listeners[type] = fn),
+      fire: (type, event = {}) => listeners[type]?.(event),
+    };
+  };
+  const document = { ...element("document"), createElement: element, body: element("body"), documentElement: { clientWidth: 375 } };
+  const window = { matchMedia: () => ({ matches: hover }), scrollX: 0, scrollY: 0, innerHeight: 800 };
+  const context = { document, window, setTimeout, clearTimeout };
+  vm.createContext(context);
+  vm.runInContext(readFileSync(path.join(repo, "seatmap.js"), "utf8"), context);
+  const chip = Object.assign(element("a"), { href: "https://tickets.test/a", target: "_blank", rel: "noopener", textContent: "7:30 PM" });
+  return { chip, SeatMap: vm.runInContext("SeatMap", context), popover: () => document.body.children[0] };
+}
+
+test("on a touch screen the seat map opens the tickets, from its button or its seats", () => {
+  const map = { layout: { totalColumns: 2, seatTypes: ["SS"] }, seats: ["AO"], time: "19:30", runtimeMinutes: 90, asOf: "" };
+  const { chip, SeatMap, popover } = fakePage({ hover: false });
+  SeatMap.attach(chip, () => map);
+  let prevented = 0;
+  chip.fire("click", { preventDefault: () => prevented++ });
+  assert.equal(prevented, 1); // the first tap is the map's
+
+  const button = popover().children.find((el) => el.className === "seat-tickets");
+  assert.equal(button.textContent, "Get tickets for 7:30 PM ↗");
+  const grid = popover().children.find((el) => el.className === "seat-grid");
+  for (const link of [button, grid]) {
+    assert.deepEqual([link.tag, link.href, link.target, link.rel], ["a", "https://tickets.test/a", "_blank", "noopener"]);
+  }
+  // One of the two is enough for a screen reader or the Tab key.
+  assert.deepEqual([grid.getAttribute("aria-hidden"), grid.tabIndex], ["true", -1]);
+  chip.fire("click", { preventDefault: () => prevented++ });
+  assert.equal(prevented, 1); // a second tap on the time still opens them too
+
+  // No map is no reason to lose the way to the tickets.
+  const none = fakePage({ hover: false });
+  none.SeatMap.attach(none.chip, () => null);
+  none.chip.fire("click", { preventDefault() {} });
+  assert.deepEqual(none.popover().children.map((el) => el.className), ["seat-message", "seat-tickets"]);
+
+  // A hovering pointer can't reach the map, so there's nothing in it to press.
+  const mouse = fakePage({ hover: true });
+  mouse.SeatMap.attach(mouse.chip, () => map);
+  mouse.chip.fire("mouseenter");
+  assert.equal(mouse.popover().children.some((el) => el.className === "seat-tickets"), false);
+  assert.equal(mouse.popover().children.find((el) => el.className === "seat-grid").tag, "div");
 });
 
 test("movie.js finds a session's seat map by its ticket link", () => {
@@ -786,7 +970,7 @@ test("builds the About page, the guides index and both guides, with working link
   const missing = read(root, "404.html");
   for (const html of [home, theatre, missing, read(root, "movies/index.html"), read(root, "movies/now-showing/index.html")]) {
     assert.match(html, /<span class="brand-nav"> &middot; <a href="movies\/">Browse movies<\/a> &middot; <a href="guides\/">Guides<\/a><\/span>/);
-    assert.match(html, /<p class="footer-links"><a href="guides\/">Guides<\/a> &middot; <a href="about\/">About<\/a> &middot; <a href="about\/#privacy">Privacy<\/a> &middot; <a href="about\/#report-an-error">Report an error<\/a><\/p>/);
+    assert.match(html, /<p class="footer-links"><a href="theatres\/">Theatres<\/a> &middot; <a href="guides\/">Guides<\/a> &middot; <a href="about\/">About<\/a> &middot; <a href="about\/#privacy">Privacy<\/a> &middot; <a href="about\/#report-an-error">Report an error<\/a><\/p>/);
   }
   assert.match(read(root, "movies/index.html"), /Not sure which format\? <a href="guides\/imax-vs-ultraavx-vs-screenx-vs-4dx\/">Compare IMAX, UltraAVX, ScreenX and 4DX<\/a>/);
 });
@@ -963,7 +1147,7 @@ test("the About page's privacy section matches what the pages load and save", (t
 
   // Every key the scripts save in the browser.
   const keys = new Set(
-    ["app.js", "movie.js", "seatmap.js"].flatMap((file) => readFileSync(path.join(repo, file), "utf8").match(/cinescan:[a-z]+/g) ?? [])
+    ["app.js", "movie.js", "seatmap.js", "notfound.js"].flatMap((file) => readFileSync(path.join(repo, file), "utf8").match(/cinescan:[a-z]+/g) ?? [])
   );
   assert.ok(keys.size >= 2, "expected the theatre and province keys");
   for (const key of keys) assert.ok(text.includes(key), `${key} is saved in the browser, but the privacy section doesn't mention it`);
