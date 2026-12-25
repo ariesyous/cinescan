@@ -114,14 +114,28 @@ const SeatMap = (() => {
     popover.style.top = `${top}px`;
   }
 
-  // On touch the first tap opens the map instead of the ticket page, which
-  // isn't obvious until someone's tapped twice.
-  function touchHint(chip) {
-    if (canHover() || !chip.href) return null;
-    const hint = document.createElement("p");
-    hint.className = "seat-hint";
-    hint.textContent = "Tap the time again to open tickets ↗";
-    return hint;
+  // Whether the map should lead to the tickets itself: on touch the first tap
+  // opens it instead of the ticket page, and people then tap the map rather
+  // than the time again. (A hovering pointer can't reach the map, and doesn't
+  // need to: a click on the time goes straight there.)
+  function opensTickets(chip) {
+    return !canHover() && Boolean(chip.href);
+  }
+
+  // A link to a time's tickets, opening just as the time itself does.
+  function ticketLink(chip, className) {
+    const link = document.createElement("a");
+    link.className = className;
+    link.href = chip.href;
+    link.target = chip.target;
+    link.rel = chip.rel;
+    return link;
+  }
+
+  function ticketButton(chip) {
+    const button = ticketLink(chip, "seat-tickets");
+    button.textContent = `Get tickets for ${chip.textContent} ↗`;
+    return button;
   }
 
   function render(chip, { layout, seats, time, runtimeMinutes, asOf }) {
@@ -137,8 +151,14 @@ const SeatMap = (() => {
       parts.push(when);
     }
 
-    const grid = document.createElement("div");
+    // Tapping a seat means "this one, please", so the seats lead to the tickets
+    // too. The button below says the same to a screen reader or a keyboard.
+    const grid = opensTickets(chip) ? ticketLink(chip, "") : document.createElement("div");
     grid.className = "seat-grid";
+    if (opensTickets(chip)) {
+      grid.tabIndex = -1;
+      grid.setAttribute("aria-hidden", "true");
+    }
     grid.style.gridTemplateColumns = `repeat(${layout.totalColumns}, 1fr)`;
     seats.forEach((row, rowIndex) => {
       const types = layout.seatTypes?.[rowIndex] ?? "";
@@ -168,8 +188,7 @@ const SeatMap = (() => {
       parts.push(caption);
     }
 
-    const hint = touchHint(chip);
-    if (hint) parts.push(hint);
+    if (opensTickets(chip)) parts.push(ticketButton(chip));
 
     popoverEl().replaceChildren(...parts);
     place(chip);
@@ -180,8 +199,7 @@ const SeatMap = (() => {
     const note = document.createElement("p");
     note.className = "seat-message";
     note.textContent = text;
-    const hint = touchHint(chip);
-    popoverEl().replaceChildren(...(hint ? [note, hint] : [note]));
+    popoverEl().replaceChildren(...(opensTickets(chip) ? [note, ticketButton(chip)] : [note]));
     place(chip);
   }
 
@@ -235,8 +253,8 @@ const SeatMap = (() => {
       chip.addEventListener("mouseleave", hide);
       chip.addEventListener("blur", hide);
     } else {
-      // Touch: the first tap previews the seat map, a second tap on the same
-      // time follows its ticket link. mouseenter isn't used here since touch
+      // Touch: the first tap previews the seat map, whose button opens the
+      // tickets, as does a second tap on the same time. mouseenter isn't used here since touch
       // browsers fire a synthetic one right before "click", which would
       // otherwise make the map look "already open" and let the very first
       // tap fall through to the ticket page.

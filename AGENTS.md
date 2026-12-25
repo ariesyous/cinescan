@@ -35,12 +35,9 @@ Four pieces, connected only through the JSON files in `data/`:
    under each theatre; the page itself stays dates-only so it's small and
    crawlable), a `movies/` index (now playing / coming soon), both with a
    `movie.js` format filter, an About page, a `guides/` index and two sourced
-   guides (see "Guides and sources"), a footer directory of every
-   theatre, redirects to a theatre's page from the slug its name gives
-   where Cineplex's differs (`theatres/cineplex-cinemas-yonge-dundas-and-vip/`
-   → `…-yongedundas-and-vip/`; `nameSlug`, an instant meta refresh plus a
-   canonical link, since Pages can't send a 301; only ever add to the rule,
-   since changing it breaks saved links), `404.html`, `sitemap.xml` (URLs only, no `lastmod`) and
+   guides (see "Guides and sources"), a `theatres/`
+   index and a footer directory of every theatre, redirects for addresses
+   written from a name (see "Broken addresses"), `404.html`, `sitemap.xml` (URLs only, no `lastmod`) and
    `robots.txt`, and copies the IndexNow key file from the repo root (both
    under "Sitemap and IndexNow"). Only dates from today
    (Toronto) onward count. It rewrites `index.html` via the
@@ -354,6 +351,33 @@ map:
     once the key is live on the site. The tests use a fake `fetch` and
     never touch the network.
 
+## Broken addresses
+
+Many visitors, mostly sent by AI assistants, arrive at an address guessed
+from a theatre's name. Three things catch them:
+
+- **Redirects made by the build**, each an instant meta refresh plus a
+  canonical link, since Pages can't send a 301. `nameSlug` gives the slug a
+  theatre's name spells where Cineplex's differs
+  (`theatres/cineplex-cinemas-yonge-dundas-and-vip/` →
+  `…-yongedundas-and-vip/`), and `nearMissSlugs` the ways names get
+  half-remembered: without "and VIP", the age limit or a trailing "Cinemas",
+  or with "Cineplex Odeon" as "Cineplex Cinemas" or "Cineplex". An alias two
+  theatres could claim gets no page, nor does "Cineplex <city>" in a city
+  with other theatres. `movieAliases` does the same for subtitled films'
+  `w-e-s-t` written `west`. Only ever add to these rules, since changing them
+  breaks saved links. Redirects aren't in the sitemap.
+- **`notfound.js`** on `404.html` first tidies an address that's only
+  written wrongly (`/theatre/<slug>`, capitals, a repeated folder) and goes
+  there, then suggests up to four theatres or movies whose names share enough
+  of the address's less common words. The page carries the names as JSON.
+  It suggests nothing rather than something unlikely: a theatre Cineplex
+  doesn't have, or a movie that's finished, still gets a plain 404.
+- **`theatres/`**, the list of every theatre, is itself a common guess.
+
+To see what still fails, look at the paths under "Page not found" in Google
+Analytics, and add a rule only when a pattern repeats.
+
 ## Guides and sources
 
 `scripts/build-guides.mjs` (imported by `build-site.mjs`, so deploy-time
@@ -498,7 +522,7 @@ internal link and fragment on these pages resolves.
   `position: sticky` then never sticks to the viewport.
 - GitHub Pages deploys `_site/` (built from the `master` checkout plus
   the restored `data` snapshot) using `.github/workflows/pages.yml`. Only
-  `app.js`, `movie.js`, `seatmap.js`, `style.css`, `assets/`, `data/` and the
+  `app.js`, `movie.js`, `seatmap.js`, `notfound.js`, `style.css`, `assets/`, `data/` and the
   generated HTML, per-movie `showtimes.json`, sitemap, robots.txt and the
   IndexNow key file are
   published at https://cinescan.app/. Anything in
@@ -523,6 +547,13 @@ internal link and fragment on these pages resolves.
   `<main>`) and replace each theatre's date ranges with its showtimes by
   day and format, as ticket links (`theatreDays`; sessions already started
   at the theatre are dimmed, using the theatre's own clock via `clockAt`).
+  A wide release has thousands of times, so only open provinces' are built:
+  `update()` works out what each theatre should list (`wanted`), and
+  `drawSchedules` builds the first few theatres in view at once and the rest
+  in short turns, skipping any already drawn for the same formats, day and
+  minute (`drawnFor`). Building them all on every tap is what made these
+  pages slow to respond; anything new that depends on every time being in
+  the page should read `showtimes` instead.
   A time marked as having a seat map previews it on hover or first tap, like
   the theatre page, with the seats read from that theatre's own
   `data/<slug>.json` the first time one of its times is asked for
@@ -579,8 +610,9 @@ internal link and fragment on these pages resolves.
 - `seatmap.js` — the seat map preview, shared by the theatre page and movie
   pages (not the `movies/` index) and loaded before `app.js`/`movie.js`.
   `SeatMap.attach(chip, load)` opens one floating map for the whole page on
-  hover or keyboard focus, or on the first tap on a touch screen (a second
-  tap follows the ticket link, and the map says so). `load` returns the map,
+  hover or keyboard focus, or on the first tap on a touch screen, where the
+  map has a "Get tickets" button and its seats are a ticket link too (people
+  tapped both when they did nothing); a second tap on the time also works. `load` returns the map,
   a promise of it (the popover says "Loading" only if that takes a moment)
   or null for none. It also gives roughly when the film ends, from the
   showtime plus `runtimeMinutes` (previews not included), and sits above the
@@ -588,6 +620,7 @@ internal link and fragment on these pages resolves.
   shown, so tests can load it in `node:vm`. `app.js` and `movie.js` check
   that `SeatMap` exists, so a page cached from before this file was added
   just has no previews.
+- `notfound.js` — the 404 page's suggestions; see "Broken addresses".
 - `scripts/scrape.mjs` — see "Operating the scraper" and "Seat data" above.
 - `scripts/build-site.mjs` — see "Architecture" above.
 - `scripts/build-guides.mjs`, `content/*.json` — the About page and guides;
@@ -613,7 +646,7 @@ internal link and fragment on these pages resolves.
   replacement, restoration, race refusal and invalid-data refusal against
   temporary local Git remotes. The Storage checks workflow runs these in CI.
 - Run `node --test tests/build-site.test.mjs` after changing `index.html`,
-  `movie.js`, `seatmap.js`, `build-site.mjs`, `build-guides.mjs` or anything
+  `movie.js`, `seatmap.js`, `notfound.js`, `build-site.mjs`, `build-guides.mjs` or anything
   in `content/`; it builds against the real template and content, checks
   the guides (every link and #fragment resolves, citations are numbered in
   order and every confirmed statement has one, the About page's schedule
@@ -627,7 +660,7 @@ internal link and fragment on these pages resolves.
   serve `_site/` at the server root (matching https://cinescan.app/). Hover
   and tap behavior isn't covered: hover a showtime on a movie page and on a
   theatre page, and with the browser's Mobile viewport check that a first
-  tap previews the seats and a second opens tickets. The guides' tables
+  tap previews the seats and the map's button opens tickets. The guides' tables
   and matrix are laid out for a phone too: check them at the Mobile
   viewport, where nothing should scroll sideways at 375px.
 - Run `node --test tests/indexnow.test.mjs` after changing

@@ -32,6 +32,14 @@ const DAYS_SHOWN = 3;
 // saving a click each. (build-site.mjs opens a whole small release likewise.)
 const OPEN_ALL_MAX_THEATRES = 12;
 
+// A wide release has thousands of times, too many to build in one go on a
+// phone without the page freezing under the tap that asked for them. So only
+// open provinces get theirs, this many theatres (more than a screenful) at
+// once and the rest in turns of this long, letting taps and scrolling in
+// between.
+const THEATRES_AT_ONCE = 6;
+const TURN_MS = 8;
+
 function readStoredProvince() {
   try {
     return localStorage.getItem(PROVINCE_KEY);
@@ -273,6 +281,13 @@ function setupMoviePage() {
   const movieSlug = mainEl.dataset.movie;
   const theatreEls = [...document.querySelectorAll(".movie-theatre")];
   const provinceEls = [...document.querySelectorAll(".movie-province")];
+  const theatresIn = new Map(
+    provinceEls.map((el) => [el, [...el.querySelectorAll(".movie-theatre")]])
+  );
+  // What a search is matched on: the name as shown, the theatre's own and then its city.
+  const searchNames = new Map(
+    theatreEls.map((el) => [el, normalizeText(el.querySelector(".movie-theatre-name").textContent)])
+  );
 
   const stored = readStoredProvince();
   const storedEl = provinceEls.find((el) => el.dataset.province === stored);
@@ -285,6 +300,12 @@ function setupMoviePage() {
       const opening = !provinceEl.open; // the click's default action toggles it afterwards
       if (opening) storeProvince(provinceEl.dataset.province);
       else if (readStoredProvince() === provinceEl.dataset.province) storeProvince(null);
+      // Before it opens, so it doesn't open on dates that then turn into times.
+      if (opening) drawSchedules(theatresIn.get(provinceEl));
+    });
+    // Opened some other way, such as by the browser's own find-in-page.
+    provinceEl.addEventListener("toggle", () => {
+      if (provinceEl.open) drawSchedules(theatresIn.get(provinceEl));
     });
   }
 
@@ -488,18 +509,96 @@ function setupMoviePage() {
     box.replaceChildren(...children);
   }
 
+  // What each theatre has under the chosen formats: theatreDays() by theatre.
+  // Worked out again only for other formats, or once the clock has moved on
+  // and sessions may have started, and not for every search keystroke.
+  let daysByTheatre = new Map();
+  let daysKey = "";
+  function updateDays() {
+    const now = new Date();
+    const key = `${[...formats].join("|")} ${Math.floor(now / 60000)}`;
+    if (key === daysKey) return;
+    daysKey = key;
+    daysByTheatre = new Map();
+    const clocks = new Map(); // time zone -> clockAt()
+    for (const theatreEl of theatreEls) {
+      const entry = showtimes.theatres[theatreEl.dataset.theatre];
+      if (!entry) continue;
+      if (!clocks.has(entry.tz)) clocks.set(entry.tz, clockAt(entry.tz, now));
+      daysByTheatre.set(theatreEl, theatreDays(entry, showtimes.combos, formats, clocks.get(entry.tz)));
+    }
+  }
+
+  // The days to list at each theatre, for the latest update(), and what each
+  // theatre's schedule was last drawn for, so one that's already right is left
+  // alone (with whatever seat map or focus is on it).
+  let wanted = new Map();
+  let wantedKey = "";
+  const drawnFor = new WeakMap();
+  let turn = 0; // the timer for the next few
+
+  function isDue(theatreEl) {
+    return wanted.has(theatreEl) && drawnFor.get(theatreEl) !== wantedKey;
+  }
+
+  function draw(theatreEl) {
+    drawnFor.set(theatreEl, wantedKey);
+    theatreEl.querySelector(".movie-combos").hidden = true;
+    renderSchedule(theatreEl, wanted.get(theatreEl));
+  }
+
+  // Draws the first of these theatres' schedules now, and then the rest of
+  // those in open provinces a few at a time. Starting again replaces what was
+  // still to come, which is found afresh from what's due.
+  function drawSchedules(first) {
+    clearTimeout(turn);
+    for (const theatreEl of first.filter(isDue).slice(0, THEATRES_AT_ONCE)) draw(theatreEl);
+    const rest = [
+      ...first,
+      ...provinceEls.filter((el) => el.open && !el.hidden).flatMap((el) => theatresIn.get(el)),
+    ].filter(isDue);
+    const next = () => {
+      const stop = performance.now() + TURN_MS;
+      while (rest.length > 0 && performance.now() < stop) {
+        const theatreEl = rest.shift();
+        if (isDue(theatreEl)) draw(theatreEl);
+      }
+      if (rest.length > 0) turn = setTimeout(next);
+    };
+    if (rest.length > 0) turn = setTimeout(next);
+  }
+
+  // The theatres in open provinces, from the top of the screen down and then
+  // those above it, so a tap on the day strip changes what's in view first.
+  function openTheatres() {
+    const open = provinceEls
+      .filter((el) => el.open && !el.hidden)
+      .flatMap((el) => theatresIn.get(el))
+      .filter((el) => !el.hidden);
+    if (open.length <= THEATRES_AT_ONCE) return open;
+    const at = open.findIndex((el) => el.getBoundingClientRect().bottom > 0);
+    return at > 0 ? [...open.slice(at), ...open.slice(0, at)] : open;
+  }
+
+  // The theatre's page opens on this movie and in these formats, so its
+  // showtimes aren't left to be found among the other movies there.
+  function updateLinks() {
+    for (const theatreEl of theatreEls) {
+      const link = theatreEl.querySelector("[data-theatre-link]");
+      const url = withFormats(link.getAttribute("href"), formats);
+      url.searchParams.set("movie", movieSlug);
+      link.href = url;
+    }
+  }
+
   function update() {
-    // What each theatre has under the chosen formats, once showtimes.json has
-    // loaded; until then (or for a theatre missing from it) the page's own
-    // dates are filtered by format instead.
-    const daysByTheatre = new Map();
+    // Once showtimes.json has loaded, each theatre lists its times; until then
+    // (or for a theatre missing from it) the page's own dates are filtered by
+    // format instead.
     if (showtimes) {
+      updateDays();
       const dates = new Set();
-      for (const theatreEl of theatreEls) {
-        const entry = showtimes.theatres[theatreEl.dataset.theatre];
-        if (!entry) continue;
-        const days = theatreDays(entry, showtimes.combos, formats, clockAt(entry.tz));
-        daysByTheatre.set(theatreEl, days);
+      for (const days of daysByTheatre.values()) {
         for (const day of days) dates.add(day.date);
       }
       if (date && !dates.has(date)) {
@@ -513,20 +612,18 @@ function setupMoviePage() {
     }
     // A day from the URL means nothing until the days are known.
     const chosen = showtimes ? date : null;
+    wanted = new Map();
+    wantedKey = `${daysKey} ${chosen}`;
 
     let shown = 0;
     for (const theatreEl of theatreEls) {
       const days = daysByTheatre.get(theatreEl);
-      // Matched on the name as shown: the theatre's own, then its city.
-      const named =
-        query === "" ||
-        normalizeText(theatreEl.querySelector(".movie-theatre-name").textContent).includes(query);
+      const named = query === "" || searchNames.get(theatreEl).includes(query);
       let visible;
       if (days) {
         const listed = chosen ? days.filter((day) => day.date === chosen) : days;
         visible = named && listed.length > 0;
-        theatreEl.querySelector(".movie-combos").hidden = true;
-        if (visible) renderSchedule(theatreEl, listed);
+        if (visible) wanted.set(theatreEl, listed);
       } else {
         let anyCombo = false;
         for (const comboEl of theatreEl.querySelectorAll("[data-formats]")) {
@@ -539,20 +636,13 @@ function setupMoviePage() {
       }
       theatreEl.hidden = !visible;
       if (visible) shown++;
-
-      // The theatre's page opens on this movie, so its showtimes aren't left
-      // to be found among the other movies there.
-      const link = theatreEl.querySelector("[data-theatre-link]");
-      const url = withFormats(link.getAttribute("href"), formats);
-      url.searchParams.set("movie", movieSlug);
-      link.href = url;
     }
 
     const narrowed = formats.size > 0 || chosen !== null || query !== "";
     const visibleProvinces = [];
     for (const provinceEl of provinceEls) {
-      const all = provinceEl.querySelectorAll(".movie-theatre").length;
-      const visible = provinceEl.querySelectorAll(".movie-theatre:not([hidden])").length;
+      const all = theatresIn.get(provinceEl).length;
+      const visible = theatresIn.get(provinceEl).filter((el) => !el.hidden).length;
       provinceEl.hidden = visible === 0;
       provinceEl.querySelector(".movie-province-count").textContent = narrowed
         ? `${visible} of ${plural(all, "theatre")}`
@@ -564,6 +654,7 @@ function setupMoviePage() {
     if (visibleProvinces.length === 1 || query !== "" || (narrowed && shown <= OPEN_ALL_MAX_THEATRES)) {
       for (const provinceEl of visibleProvinces) provinceEl.open = true;
     }
+    drawSchedules(openTheatres());
 
     emptyEl.hidden = shown > 0;
     if (shown === 0) {
@@ -591,6 +682,7 @@ function setupMoviePage() {
 
   setupFormatFilter((selected) => {
     formats = selected;
+    updateLinks();
     update();
   });
 
